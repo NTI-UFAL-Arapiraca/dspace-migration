@@ -14,8 +14,8 @@ banca mantêm campos separados. A API é utilizada somente ao executar
 
 A implantação `dspace-bca` já contém os plugins configurados, seus mounts,
 os formulários e os perfis de pessoas. Não copie o arquivo de exemplo para
-o container. Os procedimentos estão na [preparação acadêmica](../../../dspace-bca/docs/guias/preparacao-academica.md)
-e nos [roteiros de migração](../README.md).
+o container. A preparação do destino está na [preparação acadêmica](../../../dspace-bca/docs/guias/instalacao.md#coleção-pessoas)
+e a execução da migração nos [guias](../README.md).
 
 ## Identidade na origem
 
@@ -96,10 +96,9 @@ participações. Atualiza somente `people.json` e os perfis/vínculos previstos;
 não regenera o SAF. Sem a opção, o comando usa o manifesto existente e não
 acessa o banco de origem. A simulação não grava o manifesto atualizado.
 
-Resumo das participações, temas, cursos e campus no perfil são derivados
-do Discovery e dos metadados dos trabalhos. Não são copiados para a Person.
-O total de trabalhos usa OR entre os quatro papéis, evitando dupla contagem
-quando a mesma pessoa participa do mesmo trabalho em mais de um papel.
+A migração não copia para a Person o resumo das participações, temas,
+cursos e campus: o perfil os deriva do Discovery e dos metadados dos
+trabalhos, como descrito no [modelo acadêmico](../../../dspace-bca/docs/referencia/modelo-academico.md#conteúdo-dos-perfis).
 
 O enriquecimento preserva a ordem dos valores existentes, seus idiomas e
 os demais metadados. Cada participação é atualizada com `replace` em

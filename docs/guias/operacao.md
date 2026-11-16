@@ -1,42 +1,42 @@
 # Operação
 
-Tarefas recorrentes depois da [migração](migracao.md). Exemplos de produção
-(container `dspace`, projeto `d10`); no desenvolvimento use `d10dev-dspace` e
-as URLs locais.
+Tarefas recorrentes sobre os dados migrados, depois da [migração](migracao.md).
+Operação do servidor (atualizar, verificar, backup dos volumes, proxy, URLs
+públicas, tema e imagem Angular) é do `dspace-bca`: veja a
+[operação do servidor](../../../dspace-bca/docs/guias/operacao.md) e a
+[referência de implantação](../../../dspace-bca/docs/referencia/implantacao.md).
 
 ## Reindexar
 
 Após alterar vínculos, embargos ou metadados, repita o passo
 [Índices](migracao.md#6-índices) da migração (Discovery, OAI e sitemaps).
+Ao alterar `DSPACE_SERVER_URL` ou `DSPACE_UI_URL`, atualize também o `.env`
+desta migração e siga a operação do servidor.
 
-Ao alterar `DSPACE_SERVER_URL` ou `DSPACE_UI_URL`, siga também a
-[operação do servidor](../../../dspace-bca/docs/guias/operacao.md); o proxy
-precisa preservar `Host` e `X-Forwarded-Proto`. SSR e `robots.txt` estão na
-[referência de implantação](../../../dspace-bca/docs/referencia/implantacao.md).
+## Verificação dos dados migrados
 
-## Verificação
-
-Troque o domínio ilustrativo pelo real:
+A verificação pública do servidor (robots, sitemaps, OAI `Identify`, SSR,
+GeoIP) está na
+[operação do `dspace-bca`](../../../dspace-bca/docs/guias/operacao.md#verificação).
+Para o lote migrado, confira também:
 
 ```bash
-curl --fail https://repo.interno.example.org/dspace/robots.txt
-curl --fail https://repo.interno.example.org/dspace/sitemap_index.xml
-curl --fail https://repo.interno.example.org/dspace/sitemap_index.html
-curl --fail 'https://repo.interno.example.org/dspace-server/oai/request?verb=Identify'
 curl --fail 'https://repo.interno.example.org/dspace-server/oai/request?verb=ListRecords&metadataPrefix=oai_dc'
 ```
 
-- [ ] URLs, contato administrativo e OAI sem erros.
-- [ ] Título e metadados no HTML de uma página de item (SSR).
+- [ ] OAI lista os itens importados sem erros.
 - [ ] Download público funciona; PDF embargado está protegido.
-- [ ] GeoIP e logs do servidor sem erros.
 - [ ] [Revisão da migração](migracao.md#revisão) ok.
 
 ## Backup
 
-Banco e assetstore como conjunto consistente, mais `solr_data`, `sitemaps` e
-os artefatos de cada lote (SAF, mapfiles, manifestos JSON, relatórios).
-Nunca rode `docker compose down -v` em produção: apaga volumes.
+O backup dos volumes do servidor (banco e assetstore como conjunto
+consistente, `solr_data`, `sitemaps`) está na
+[operação do `dspace-bca`](../../../dspace-bca/docs/guias/operacao.md#backup).
+Aqui ficam os artefatos de cada lote, que permitem retomar a migração: SAF,
+mapfiles, `people.json`, `people-map.json`, `access_policies.json`,
+manifestos e relatórios (`routing_report.csv`, `pdf_extraction_issues.csv`).
+Faça backup do SAF antes de uma nova importação.
 
 ## Testes
 
@@ -45,5 +45,5 @@ uv run python -m unittest discover -s tests -v
 git diff --check
 ```
 
-Mudanças no tema ou nos patches também exigem a compilação da interface pelo
-workflow de `dspace-bca` (publicação via GitHub/GHCR).
+Mudanças no tema ou nos patches são do `dspace-bca` e exigem a compilação da
+interface pelo workflow dele.

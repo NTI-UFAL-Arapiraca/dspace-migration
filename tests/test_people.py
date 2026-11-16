@@ -182,6 +182,16 @@ class PeopleApplicationTests(unittest.TestCase):
     def run_application(self, **kwargs):
         return apply_people(self.root, COLLECTION, **kwargs)
 
+    def test_excluded_item_needs_no_handle_and_does_not_change_manifest(self):
+        (self.root / "mapfile.txt").unlink()
+        before = (self.root / "people.json").read_bytes()
+
+        result = self.run_application(dry_run=True, exclude_items=[42])
+
+        self.assertEqual(0, result.items_updated)
+        self.assertEqual(before, (self.root / "people.json").read_bytes())
+
+
     def add_profile(self):
         manifest = read_manifest(self.root)
         manifest["people"]["odoo:ud_biblioteca_publicacao_orientador:7"].update({

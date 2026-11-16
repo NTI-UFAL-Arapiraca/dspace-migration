@@ -126,7 +126,7 @@ def apply_embargoes(
     comportamento seguro é mantido e o PDF continua privado.
     """
     load_dotenv()
-    saf_dir = Path(saf_bundle_dir or os.getenv("SAF_BUNDLE_DIR", "saf_bundle"))
+    saf_dir = Path(saf_bundle_dir or os.getenv("SAF_BUNDLE_DIR", "saf_bundle")).expanduser()
     embargo_policies = find_embargo_policies(saf_dir)
     result = EmbargoApplicationResult(items=len(embargo_policies))
 

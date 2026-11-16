@@ -338,30 +338,39 @@ class PeopleApplicationResult:
     profile_issues: int = 0
 
 
-def apply_people(saf_bundle_dir=None, collection_uuid=None, *, dry_run=False, refresh_profiles=False):
+def apply_people(saf_bundle_dir=None, collection_uuid=None, *, dry_run=False, refresh_profiles=False, exclude_items=()):
     """Serializa as escritas de um SAF; simulação não escreve nem o lock."""
     load_dotenv()
-    saf_dir = Path(saf_bundle_dir or os.getenv("SAF_BUNDLE_DIR", "saf_bundle"))
+    saf_dir = Path(saf_bundle_dir or os.getenv("SAF_BUNDLE_DIR", "saf_bundle")).expanduser()
     if dry_run:
-        return _apply_people(saf_dir, collection_uuid, dry_run=True, refresh_profiles=refresh_profiles)
+        return _apply_people(saf_dir, collection_uuid, dry_run=True, refresh_profiles=refresh_profiles, exclude_items=exclude_items)
     # O diretório deve existir: a extração precede a aplicação.
     with (saf_dir / "people.lock").open("a") as lock:
         try:
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise RuntimeError("Outra migração de pessoas está usando este SAF") from exc
-        return _apply_people(saf_dir, collection_uuid, refresh_profiles=refresh_profiles)
+        return _apply_people(saf_dir, collection_uuid, refresh_profiles=refresh_profiles, exclude_items=exclude_items)
 
 
-def _apply_people(saf_bundle_dir=None, collection_uuid=None, *, dry_run=False, refresh_profiles=False):
+def _apply_people(saf_bundle_dir=None, collection_uuid=None, *, dry_run=False, refresh_profiles=False, exclude_items=()):
     """Cria/reutiliza Person e vincula os trabalhos importados por autoridade.
 
     Exige backend preparado para Authority Framework. Não altera o modelo do
     servidor, não cria EPersons e não substitui todos os metadados de um item.
     """
     load_dotenv()
-    saf_dir = Path(saf_bundle_dir or os.getenv("SAF_BUNDLE_DIR", "saf_bundle"))
+    saf_dir = Path(saf_bundle_dir or os.getenv("SAF_BUNDLE_DIR", "saf_bundle")).expanduser()
     data = _refresh_profiles(saf_dir) if refresh_profiles else read_manifest(saf_dir)
+    excluded = {str(item_id) for item_id in exclude_items}
+    unknown = excluded - set(data["items"])
+    if unknown:
+        raise ValueError(f"IDs ausentes do manifesto: {sorted(unknown)}")
+    if excluded:
+        data["items"] = {item_id: fields for item_id, fields in data["items"].items() if item_id not in excluded}
+        referenced = {key for fields in data["items"].values() for keys in fields.values() for key in keys}
+        data["people"] = {key: person for key, person in data["people"].items() if key in referenced}
+        print(f"Ignorando publicações nesta execução: {', '.join(sorted(excluded, key=int))}")
     result = PeopleApplicationResult()
     result.profile_issues = len(data.get("profile_issues", []))
     if not data["items"]:

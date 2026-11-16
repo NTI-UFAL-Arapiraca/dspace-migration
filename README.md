@@ -71,9 +71,7 @@ para o servidor e importe-o de lá; o servidor não precisa desse banco. Siga o
 | `src/dspace_migration/cli.py` | Comandos CLI e sequência do pipeline. |
 | `sql/extract_metadata.sql` | Consulta dos metadados de origem. |
 | `dspace-organization/` | Hierarquia de comunidades e mapeamento de cursos. |
-| `config/registries/` | Registro dos campos adicionais. |
 | `scripts/init-db.sh` e `biblioteca-compose.yml` | Banco legado local e restauração dos dumps. |
-| `scripts/register_custom_fields.sh` | Cadastro isolado de campos pelo CLI oficial. |
 | `docs/guias/` | Procedimentos de execução. |
 | `docs/referencia/` | Descrição do funcionamento e dos dados. |
 

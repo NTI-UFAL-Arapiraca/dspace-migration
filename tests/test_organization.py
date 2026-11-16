@@ -11,6 +11,7 @@ from dspace_migration.organization import (
     get_saf_subpath,
     load_community_structure,
     load_curso_mapping,
+    resolve_collection_for_curso,
 )
 
 
@@ -37,6 +38,15 @@ class PaginatedClient:
 
 
 class OrganizationTests(unittest.TestCase):
+    def test_arapiraca_publication_without_course_uses_general_collection(self):
+        mapping = load_curso_mapping(MAPPING_FILE)
+        general = mapping["Documentos (BSCA)"]["new_path"]
+
+        self.assertEqual(general, resolve_collection_for_curso(float("nan"), mapping, "CAMPUS ARAPIRACA"))
+        self.assertEqual(general, resolve_collection_for_curso("", mapping, "Campus Arapiraca"))
+        self.assertIsNone(resolve_collection_for_curso("Curso desconhecido", mapping, "CAMPUS ARAPIRACA"))
+        self.assertIsNone(resolve_collection_for_curso(None, mapping, "CAMPUS PENEDO"))
+
     def test_repository_mapping_targets_exactly_the_configured_collections(self):
         tree = load_community_structure(COMMUNITIES_FILE)
         configured_paths = set()

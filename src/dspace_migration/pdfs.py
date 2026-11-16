@@ -45,7 +45,7 @@ DB_NAME     = os.getenv("DB_NAME", "biblioteca")
 DB_USER     = os.getenv("DB_USER", "postgres")
 DB_PASSWORD = os.getenv("DB_PASSWORD", "postgres")
 
-SAF_BUNDLE_DIR    = Path(os.getenv("SAF_BUNDLE_DIR", "saf_bundle"))
+SAF_BUNDLE_DIR    = Path(os.getenv("SAF_BUNDLE_DIR", "saf_bundle")).expanduser()
 BATCH_SIZE        = int(os.getenv("BATCH_SIZE", "50"))
 GS_TIMEOUT        = int(os.getenv("GS_TIMEOUT", "300"))
 EXIBIR_PDF_FILTER = True

@@ -2,8 +2,9 @@
 
 Roteiro único: preparação, piloto local, lote de produção e estatísticas.
 Execute um comando por vez e pare se algum falhar. Comandos `uv run` rodam na
-raiz de `dspace-migration`; comandos `docker compose`, na raiz de `dspace-bca`
-(projeto irmão, ao lado deste).
+raiz de `dspace-migration`. Tudo que sobe, reinicia ou indexa o DSpace
+(`docker compose`) pertence ao projeto irmão `dspace-bca`, ao lado deste, e
+está nos seus guias, para onde este roteiro aponta.
 
 **Modelo:** o banco legado `biblioteca` fica só na máquina local de extração.
 Lá se gera o SAF completo, que é copiado para o servidor e montado no
@@ -49,8 +50,8 @@ docker compose -p biblioteca-migracao -f biblioteca-compose.yml up -d
 ```
 
 **Destino.** Inicialize o DSpace em `dspace-bca` —
-[local](../../../dspace-bca/docs/guias/inicializacao-local.md) ou
-[produção](../../../dspace-bca/docs/guias/inicializacao-producao.md) — e
+[local](../../../dspace-bca/docs/guias/instalacao.md#local) ou
+[produção](../../../dspace-bca/docs/guias/instalacao.md#produção) — e
 confira o login na API. O pipeline não sobe o DSpace nem cria o
 administrador.
 
@@ -58,16 +59,10 @@ administrador.
 
 Destino isolado `d10dev`, vazio, com pasta SAF exclusiva.
 
-Preparar campos e coleção Person (em `dspace-bca`):
-
-```bash
-bash scripts/prepare-academic.sh --development --project-name d10dev \
-  --env-file .env.development --migration-env-file ../dspace-migration/.env
-docker compose --env-file .env.development -p d10dev \
-  -f docker-compose-rest.yml -f docker-compose-dev.yml restart dspace
-```
-
-Aguarde a API voltar e confira `DSPACE_PERSON_COLLECTION_UUID`. Importe cinco
+Prepare campos e coleção Person no `dspace-bca`, na variante **local** de
+[Coleção Pessoas](../../../dspace-bca/docs/guias/instalacao.md#coleção-pessoas)
+(inclui reiniciar o backend). Aguarde a API voltar e confira
+`DSPACE_PERSON_COLLECTION_UUID` no `.env` desta migração. Importe cinco
 trabalhos e aplique pessoas:
 
 ```bash
@@ -80,14 +75,11 @@ uv run apply-people
 Já importou o piloto? Não repita `migrate`; regenere só o manifesto com
 `uv run extract-metadata --limit 5`.
 
-Atualize índices:
+Atualize índices: reindexe o Discovery como em
+[Reindexar](../../../dspace-bca/docs/guias/operacao.md#reindexar) (com
+`.env.development` e `-p d10dev`) e reconstrua OAI e sitemaps:
 
 ```bash
-# em dspace-bca
-docker compose --env-file .env.development -p d10dev \
-  -f docker-compose-rest.yml -f docker-compose-dev.yml \
-  exec -T dspace /dspace/bin/dspace index-discovery -b
-# em dspace-migration
 uv run rebuild-oai --docker-container d10dev-dspace
 uv run generate-sitemaps --docker-container d10dev-dspace
 ```
@@ -135,18 +127,9 @@ chegaram.
 2. `.env` de `dspace-bca`: `DSPACE_SAF_HOST_DIR` = mesma pasta (precisa
    existir e ser gravável pelo DSpace, para os mapfiles).
 3. Prepare campos, autoridades e coleção Person pela
-   [preparação acadêmica](../../../dspace-bca/docs/guias/preparacao-academica.md).
-4. Suba o backend com o overlay gravável de migração:
-
-```bash
-docker compose --env-file .env -p d10 \
-  -f docker-compose-dist.yml -f docker-compose-rest.yml -f docker-compose-prod.yml \
-  -f docker-compose-migration.yml config --quiet
-
-docker compose --env-file .env -p d10 \
-  -f docker-compose-dist.yml -f docker-compose-rest.yml -f docker-compose-prod.yml \
-  -f docker-compose-migration.yml up -d --no-build --force-recreate dspace
-```
+   [preparação acadêmica](../../../dspace-bca/docs/guias/instalacao.md#coleção-pessoas).
+4. Recrie o backend com o overlay gravável de migração, conforme
+   [Importar um lote](../../../dspace-bca/docs/guias/operacao.md#importar-um-lote-escrita-no-saf).
 
 Aguarde a API e confirme que o bundle aparece em `/dspace/saf_bundle` no
 container `dspace`.
@@ -180,27 +163,22 @@ docker exec dspace /dspace/bin/dspace filter-media
 
 ### 6. Índices
 
+Reindexe o Discovery como em
+[Reindexar](../../../dspace-bca/docs/guias/operacao.md#reindexar) e
+reconstrua OAI e sitemaps:
+
 ```bash
-# em dspace-bca
-docker compose --env-file .env -p d10 \
-  -f docker-compose-dist.yml -f docker-compose-rest.yml -f docker-compose-prod.yml \
-  exec -T dspace /dspace/bin/dspace index-discovery -b
-# em dspace-migration
 uv run rebuild-oai --docker-container dspace
 uv run generate-sitemaps --docker-container dspace
 ```
 
 Revise com a [lista de revisão](#revisão) e a
-[verificação pública](operacao.md#verificação).
+[verificação pública](../../../dspace-bca/docs/guias/operacao.md#verificação).
 
 ### 7. Restaurar a montagem somente leitura
 
-```bash
-docker compose --env-file .env -p d10 \
-  -f docker-compose-dist.yml -f docker-compose-rest.yml -f docker-compose-prod.yml \
-  up -d --no-build --force-recreate dspace
-```
-
+Volte ao Compose normal, sem o overlay de migração, pelo mesmo passo de
+[Importar um lote](../../../dspace-bca/docs/guias/operacao.md#importar-um-lote-escrita-no-saf).
 Arquive SAF, mapfiles e relatórios junto ao registro do lote.
 
 ## Revisão

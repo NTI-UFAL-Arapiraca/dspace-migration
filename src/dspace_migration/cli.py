@@ -136,11 +136,12 @@ def run_apply_people():
     parser.add_argument("--saf-bundle-dir", default=None)
     parser.add_argument("--collection-uuid", default=None, help="Coleção Person; padrão: DSPACE_PERSON_COLLECTION_UUID")
     parser.add_argument("--refresh-profiles", action="store_true", help="Atualiza o manifesto de perfis a partir da origem, preservando SAF e participações")
+    parser.add_argument("--exclude-item", action="append", type=int, default=[], metavar="ID", help="Ignora uma publicação do manifesto nesta execução; pode repetir")
     parser.add_argument("--dry-run", action="store_true", help="Inspeciona sem alterar o DSpace nem mapas locais")
     args, _ = parser.parse_known_args()
     try:
         result = apply_people(args.saf_bundle_dir, args.collection_uuid, dry_run=args.dry_run,
-                              refresh_profiles=args.refresh_profiles)
+                              refresh_profiles=args.refresh_profiles, exclude_items=args.exclude_item)
         print(f"Pessoas: {result.created} novas, {result.reused} reutilizadas; "
               f"perfis existentes enriquecidos: {result.people_updated}; "
               f"trabalhos: {result.items_updated} atualizados, {result.items_unchanged} sem alterações; "

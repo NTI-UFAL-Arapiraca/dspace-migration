@@ -36,7 +36,9 @@ Embargos futuros e restrições entram com leitura somente por Administrator.
 igual ou anterior à extração é considerada vencida. A nota de restrição em
 metadados não substitui a política do bitstream.
 
-Itens sem mapeamento de curso ficam em `_unmapped/` e em `routing_report.csv`.
+Itens sem curso do Campus Arapiraca vão para `Arapiraca/Outros/Documentos (BSCA)`.
+Cursos desconhecidos e itens sem curso de outros campi ficam em `_unmapped/` e
+em `routing_report.csv` para revisão.
 Barras nos nomes de coleção viram `%2F` apenas nos diretórios SAF.
 Os diretórios dos itens são localizados recursivamente.
 

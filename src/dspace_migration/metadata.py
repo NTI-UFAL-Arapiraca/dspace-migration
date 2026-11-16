@@ -24,7 +24,7 @@ DB_PORT = os.getenv("DB_PORT", "5440")
 DB_NAME = os.getenv("DB_NAME", "biblioteca")
 DB_USER = os.getenv("DB_USER", "postgres")
 DB_PASSWORD = os.getenv("DB_PASSWORD", "postgres")
-SAF_BUNDLE_DIR = os.getenv("SAF_BUNDLE_DIR", "saf_bundle")
+SAF_BUNDLE_DIR = os.path.expanduser(os.getenv("SAF_BUNDLE_DIR", "saf_bundle"))
 DEFAULT_DOCUMENT_LANGUAGE = "pt_BR"
 
 DEFAULT_SQL_FILE = Path("sql/extract_metadata.sql")
@@ -266,7 +266,9 @@ def process_data(
         curso_nome = row_dict.get('curso_nome')
 
         # Resolver roteamento: curso_nome → path da coleção
-        target_path = resolve_collection_for_curso(curso_nome, curso_mapping)
+        target_path = resolve_collection_for_curso(
+            curso_nome, curso_mapping, row_dict.get('local.campus.name')
+        )
         if target_path:
             subpath = get_saf_subpath(target_path)
             item_dir = os.path.join(saf_bundle_dir, str(subpath), f'item_{id_origem}')

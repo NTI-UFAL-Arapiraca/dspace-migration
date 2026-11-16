@@ -49,13 +49,24 @@ def parse_path(path_str: str) -> list[str]:
     return parts
 
 
-def resolve_collection_for_curso(curso_name: str | None, mapping: dict) -> str | None:
+def resolve_collection_for_curso(
+    curso_name: str | None, mapping: dict, campus_name: str | None = None
+) -> str | None:
     """
     Dado o nome de um curso do banco antigo, retorna o 'new_path'
     string do mapping, ou None se não encontrado.
     """
-    if curso_name and curso_name in mapping:
+    if isinstance(curso_name, str) and curso_name.strip() in mapping:
+        curso_name = curso_name.strip()
         return mapping[curso_name]["new_path"]
+    # Publicações sem curso do campus Arapiraca pertencem ao acervo geral.
+    # Cursos desconhecidos continuam pendentes para evitar classificação errada.
+    if (
+        (not isinstance(curso_name, str) or not curso_name.strip())
+        and isinstance(campus_name, str)
+        and campus_name.strip().casefold() == "campus arapiraca"
+    ):
+        return mapping.get("Documentos (BSCA)", {}).get("new_path")
     return None
 
 
@@ -229,7 +240,7 @@ def generate_import_script(
 
     saf_bundle_path = Path(
         saf_bundle_dir or os.getenv("SAF_BUNDLE_DIR", "saf_bundle")
-    )
+    ).expanduser()
 
     script_lines = [
         "#!/bin/bash",

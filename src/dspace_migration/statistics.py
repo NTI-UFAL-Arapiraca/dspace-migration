@@ -29,7 +29,7 @@ SOLR_URL        = os.getenv("SOLR_URL", "http://localhost:8983/solr")
 SOLR_BATCH_SIZE = int(os.getenv("SOLR_BATCH_SIZE", "500"))
 
 # ── SAF
-SAF_BUNDLE_DIR = os.getenv("SAF_BUNDLE_DIR", "saf_bundle")
+SAF_BUNDLE_DIR = os.path.expanduser(os.getenv("SAF_BUNDLE_DIR", "saf_bundle"))
 
 # Padrão do mapfile: "item_<id_origem>   <handle>"
 MAPFILE_LINE_RE = re.compile(r"^item_(\d+)\s+(\S+)\s*$")
