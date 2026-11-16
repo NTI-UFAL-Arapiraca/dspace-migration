@@ -36,7 +36,6 @@ campos padrão continuam sendo usados. O mapeamento completo está em
 [Campos migrados](campos-migrados.md).
 
 O cadastro integrado é descrito na [preparação acadêmica](../../../dspace-bca/docs/guias/preparacao-academica.md).
-Para executar somente o registro, consulte a [importação por etapas](../guias/importacao-por-etapas.md).
 
 ## Repetição e instalações existentes
 

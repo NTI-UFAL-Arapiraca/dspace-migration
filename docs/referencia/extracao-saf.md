@@ -74,7 +74,7 @@ saf_bundle/
         └── ...
 ```
 
-Os comandos estão na [importação por etapas](../guias/importacao-por-etapas.md).
+Os comandos estão na [migração em produção](../guias/migracao.md#produção).
 
 ## Processamento de mídia no destino
 

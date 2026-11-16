@@ -31,6 +31,6 @@ processados.
 
 
 O `uv run migrate --skip-stats` adia essa operação. O procedimento está no
-[guia de estatísticas](../guias/estatisticas.md). A produção mantém PostgreSQL
+[guia de estatísticas](../guias/migracao.md#estatísticas-históricas). A produção mantém PostgreSQL
 e Solr na rede privada; a execução precisa ocorrer em ambiente com acesso a
 esses serviços, sem expor suas portas publicamente.
