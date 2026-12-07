@@ -31,7 +31,26 @@ manifesto `people.json` conserva identidades e papéis.
 converte PDFs com Ghostscript e atualiza o arquivo `contents`. Múltiplos
 anexos são preservados. Falhas ficam em `pdf_extraction_issues.csv`.
 
+No legado, um anexo só aparece quando `autorizar_publicacao` e `exibir_pdf`
+são verdadeiros. `exibir_pdf=false` marca principalmente documentos
+administrativos (termo de autorização, ata, ficha de avaliação), com dados
+pessoais e assinaturas. Todos os anexos são migrados, mas o destino muda:
+
+1. havendo anexos com `exibir_pdf=true`, eles são os trabalhos;
+2. sem nenhum, são trabalhos os arquivos cujo nome corresponde ao título
+   (`HIDDEN_WORK_MIGRATED` no relatório), restritos se o site legado não os exibe;
+3. os demais são administrativos. Vão para o bundle `ADMINISTRATIVE`, lido só
+   por administradores, com os bytes originais (PDF/A invalidaria assinaturas)
+   e nome neutro: `termo-de-autorizacao-<id do anexo>.pdf`, `ata-…`,
+   `ficha-de-avaliacao-…`, `folha-de-aprovacao-…` ou `anexo-…`.
+
+Uma publicação só com anexos administrativos aparece no relatório como
+`HIDDEN_ATTACHMENT_NOT_MATCHED`. O caso típico é um cadastro "Em inclusão",
+ainda só com o termo de autorização no dump.
+
 Embargos futuros e restrições entram com leitura somente por Administrator.
+`autorizar_publicacao=false` é sempre restrição, mesmo com a data de embargo
+vencida: como no legado, a biblioteca libera cada trabalho manualmente.
 `access_policies.json` conserva as datas para liberação posterior. Uma data
 igual ou anterior à extração é considerada vencida. A nota de restrição em
 metadados não substitui a política do bitstream.

@@ -15,6 +15,7 @@ class MetadataSqlContractTests(unittest.TestCase):
             "id_origem",
             "data_limite_embargo",
             "autorizar_publicacao",
+            "somente_anexos_ocultos",
             "curso_nome",
             "pessoas",
         ):

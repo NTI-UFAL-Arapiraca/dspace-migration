@@ -2,6 +2,7 @@ import os
 import re
 import csv
 import html as html_module
+from html.parser import HTMLParser
 import xml.etree.ElementTree as ET
 from xml.dom import minidom
 from pathlib import Path
@@ -26,6 +27,7 @@ DB_USER = os.getenv("DB_USER", "postgres")
 DB_PASSWORD = os.getenv("DB_PASSWORD", "postgres")
 SAF_BUNDLE_DIR = os.path.expanduser(os.getenv("SAF_BUNDLE_DIR", "saf_bundle"))
 DEFAULT_DOCUMENT_LANGUAGE = "pt_BR"
+OBSERVATION_FIELD = "dc.description.note"
 
 DEFAULT_SQL_FILE = Path("sql/extract_metadata.sql")
 if not DEFAULT_SQL_FILE.exists():
@@ -59,6 +61,53 @@ def fetch_data_from_db(sql_file):
         return df
     finally:
         conn.close()
+
+
+
+class ObservationText(HTMLParser):
+    """Preserva o conteúdo público da observação em texto editável."""
+
+    BLOCK_TAGS = {"div", "li", "p", "blockquote", "pre"}
+
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+        self.link = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.BLOCK_TAGS or tag == "br":
+            self.parts.append("\n")
+        if tag == "a":
+            self.handle_endtag("a")
+            href = dict(attrs).get("href")
+            if href:
+                self.link = (href, len(self.parts))
+
+    def handle_endtag(self, tag):
+        if tag in self.BLOCK_TAGS:
+            self.parts.append("\n")
+        if tag == "a" and self.link is not None:
+            href, start = self.link
+            label = "".join(self.parts[start:])
+            if href not in label:
+                self.parts.append(f" ({href})" if label.strip() else href)
+            self.link = None
+
+    def handle_data(self, data):
+        if self.cdata_elem is None:
+            self.parts.append(data)
+
+    @classmethod
+    def parse(cls, value):
+        if pd.isna(value):
+            return None
+        parser = cls()
+        parser.feed(str(value))
+        parser.close()
+        parser.handle_endtag("a")
+        text = "".join(parser.parts).replace("\r\n", "\n").replace("\r", "\n")
+        text = "\n".join(line.strip() for line in text.split("\n")).strip()
+        return re.sub(r"\n{3,}", "\n\n", text) or None
 
 
 def process_data(
@@ -109,7 +158,6 @@ def process_data(
         'dc.title',
         'dc.description.abstract[pt]',
         'dc.description.abstract[en]',
-        'dc.description.note',
         'dc.identifier.citation',
     ]
 
@@ -128,6 +176,14 @@ def process_data(
     for col in html_cols:
         if col in df.columns:
             df[col] = df[col].apply(clean_html)
+
+    if OBSERVATION_FIELD in df.columns:
+        citation_field = 'dc.identifier.citation'
+        if citation_field in df.columns:
+            # O SQL anterior copiava a observação para os dois campos.
+            duplicated = df[OBSERVATION_FIELD].apply(clean_html).eq(df[citation_field])
+            df.loc[duplicated, citation_field] = None
+        df[OBSERVATION_FIELD] = df[OBSERVATION_FIELD].apply(ObservationText.parse)
 
     # 1b. Deduplicação de abstract: se pt == en (mesmo texto), mantém só pt
     print("Deduplicando abstracts bilíngues...")
@@ -176,59 +232,14 @@ def process_data(
     # O campo faz parte do registro Dublin Core padrão do DSpace.
     df['dc.language.iso'] = DEFAULT_DOCUMENT_LANGUAGE
 
-    # 4. Triagem de Observações vs Citações vs Notas Internas (Provenance)
-    print("Realizando triagem de Observações vs Citações vs Notas Internas...")
-    provenance_keywords = re.compile(
-        r'\b(restrito|restrição|embargo|liberação|sigilo|confidencial|acesso\s+restrito|'
-        r'somente\s+admin|sem\s+autoriza[çc][aã]o|n[aã]o\s+autoriza[a-zçãõ]*|'
-        r'autoriza[çc][aã]o\s+(pendente|negada)|solicitad[ao]\s+pela?\s+autor[ae])\b',
-        flags=re.IGNORECASE,
-    )
-    citation_keywords = re.compile(
-        r'\b(v\.|n\.|p\.|vol\.|issn|doi|http|https|editora|revista|anais|scielo)\b',
-        flags=re.IGNORECASE,
-    )
-
-    # Garante que a coluna de provenance existe (admin-only no DSpace por padrão)
-    if 'dc.description.provenance' not in df.columns:
-        df['dc.description.provenance'] = None
-
-    if 'dc.description.note' in df.columns and 'dc.identifier.citation' in df.columns:
-        for idx, row in df.iterrows():
-            note_val = row['dc.description.note']
-            cit_val = row['dc.identifier.citation']
-
-            # Usa o texto disponível (note tem prioridade pois citation é cópia do mesmo campo)
-            text = None
-            if pd.notna(note_val) and str(note_val).strip() != "":
-                text = str(note_val)
-            elif pd.notna(cit_val) and str(cit_val).strip() != "":
-                text = str(cit_val)
-
-            if text is None:
-                continue
-
-            if provenance_keywords.search(text):
-                # Nota interna de restrição/embargo → campo admin-only no DSpace
-                df.at[idx, 'dc.description.provenance'] = text
-                df.at[idx, 'dc.description.note'] = None
-                df.at[idx, 'dc.identifier.citation'] = None
-            elif citation_keywords.search(text):
-                df.at[idx, 'dc.identifier.citation'] = text
-                df.at[idx, 'dc.description.note'] = None
-            else:
-                # Observação geral (inclusive notas de acervo): evita que a
-                # cópia criada no SQL apareça simultaneamente como citação.
-                df.at[idx, 'dc.description.note'] = text
-                df.at[idx, 'dc.identifier.citation'] = None
-
-    # 5. Identificação de itens embargados/restritos
+    # 4. Identificação de itens embargados/restritos
     print("Identificando políticas de embargo/restrição...")
     access_policies = {}
     for row in df.to_dict(orient='records'):
         policy = determine_access_policy(
             row.get('data_limite_embargo'),
             row.get('autorizar_publicacao'),
+            only_hidden_attachments=row.get('somente_anexos_ocultos') is True,
         )
         access_policies[row['id_origem']] = policy
     protected_count = sum(policy is not None for policy in access_policies.values())
@@ -237,7 +248,7 @@ def process_data(
         "as políticas serão aplicadas no DSpace."
     )
 
-    # 6. Carregar mapeamento de cursos
+    # 5. Carregar mapeamento de cursos
     print("Carregando mapeamento de cursos (map.json)...")
     curso_mapping = load_curso_mapping(MAPPING_FILE)
     print(f"Mapeamento carregado: {len(curso_mapping)} cursos mapeados.")
@@ -248,12 +259,13 @@ def process_data(
         'id_origem',
         'data_limite_embargo',
         'autorizar_publicacao',
+        'somente_anexos_ocultos',
         'curso_nome',
         'dc.date.submitted',
         'pessoas',
     }
 
-    # 7. Geração da Estrutura SAF (hierárquica por polo/coleção)
+    # 6. Geração da Estrutura SAF (hierárquica por polo/coleção)
     print("Gerando estrutura SAF hierárquica (por polo/coleção)...")
     os.makedirs(saf_bundle_dir, exist_ok=True)
     write_access_policies(Path(saf_bundle_dir), access_policies)
@@ -293,13 +305,14 @@ def process_data(
         metadata_roots = {'dc': ET.Element('dublin_core', schema='dc')}
         invalid_xml_chars = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]')
 
-        def add_metadata_value(schema, element, qualifier, language, value):
+        def add_metadata_value(schema, element, qualifier, language, value, *, repeatable):
             if pd.notna(value) and str(value).strip() != "":
                 root = metadata_roots.get(schema)
                 if root is None:
                     root = ET.Element('dublin_core', {'schema': schema})
                     metadata_roots[schema] = root
-                for v in str(value).split('||'):
+                values = str(value).split('||') if repeatable else [str(value)]
+                for v in values:
                     v = v.strip()
                     if v:
                         v_clean = invalid_xml_chars.sub('', v)
@@ -335,7 +348,10 @@ def process_data(
                         language = element.split('[')[1].replace(']', '')
                         element = element_part
 
-                add_metadata_value(schema, element, qualifier, language, val)
+                add_metadata_value(
+                    schema, element, qualifier, language, val,
+                    repeatable=col_name != OBSERVATION_FIELD,
+                )
 
         for schema, metadata_root in metadata_roots.items():
             filename = 'dublin_core.xml' if schema == 'dc' else f'metadata_{schema}.xml'

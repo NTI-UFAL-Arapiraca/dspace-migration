@@ -12,6 +12,13 @@ from dspace_migration.access import read_access_policies
 from dspace_migration.metadata import process_data
 
 
+LEGACY_NOTE = (
+    "<p>Embargo anterior || referência em revista.</p>"
+    "<p>Leia a <a href='https://example.net/revista'>publicação</a>.</p>"
+)
+EXPECTED_NOTE = "Embargo anterior || referência em revista.\n\nLeia a publicação (https://example.net/revista)."
+
+
 class MetadataPipelineTests(unittest.TestCase):
     def _dataframe(self):
         return pd.DataFrame([{
@@ -26,8 +33,8 @@ class MetadataPipelineTests(unittest.TestCase):
             # descartar este campo gerenciado internamente pelo DSpace.
             "dc.date.submitted": "2024-05-04",
             "dc.format.extent": 25,
-            "dc.description.note": "Exemplar disponível na biblioteca",
-            "dc.identifier.citation": "Exemplar disponível na biblioteca",
+            "dc.description.note": LEGACY_NOTE,
+            "dc.identifier.citation": LEGACY_NOTE,
             "data_limite_embargo": "2099-01-01",
             "autorizar_publicacao": True,
             "dc.type": "TCC",
@@ -52,6 +59,30 @@ class MetadataPipelineTests(unittest.TestCase):
                 ],
             },
         }])
+
+    def test_does_not_write_collection_program_to_item_saf(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            saf = root / "saf"
+            query = root / "query.sql"
+            query.write_text("SELECT 1", encoding="utf-8")
+            df = self._dataframe()
+            df["dc.type"] = "Dissertação"
+            df["local.course.name"] = "Mestrado Agricultura e Ambiente (PPGAA)"
+            old_cwd = Path.cwd()
+            os.chdir(root)
+            try:
+                with (
+                    patch("dspace_migration.metadata.fetch_data_from_db", return_value=df),
+                    patch("dspace_migration.metadata.load_curso_mapping", return_value={}),
+                ):
+                    process_data(sql_file=query, saf_bundle_dir=saf)
+            finally:
+                os.chdir(old_cwd)
+
+            local = ET.parse(saf / "_unmapped" / "item_42" / "metadata_local.xml")
+            self.assertIsNone(local.findtext("dcvalue[@element='program'][@qualifier='name']"))
+            self.assertIsNone(local.findtext("dcvalue[@element='program'][@qualifier='capes']"))
 
     def test_generates_clean_deduplicated_and_routed_saf_metadata(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -118,9 +149,14 @@ class MetadataPipelineTests(unittest.TestCase):
                     for element, qualifier, _, _ in values)
             )
             self.assertIn(("language", "iso", None, "pt_BR"), values)
-            self.assertIn(
-                ("description", "note", None, "Exemplar disponível na biblioteca"),
-                values,
+            self.assertEqual(
+                [EXPECTED_NOTE],
+                [value for element, qualifier, _, value in values
+                 if (element, qualifier) == ("description", "note")],
+            )
+            self.assertFalse(
+                any((element, qualifier) == ("description", "provenance")
+                    for element, qualifier, _, _ in values)
             )
             self.assertFalse(
                 any(element == "identifier" and qualifier == "citation"
@@ -136,11 +172,14 @@ class MetadataPipelineTests(unittest.TestCase):
                 [value for element, qualifier, _, value in values
                  if (element, qualifier) == ("contributor", "referee")],
             )
-            local = ET.parse(item / "metadata_local.xml").getroot()
-            self.assertEqual("local", local.attrib["schema"])
+            self.assertEqual("local", local_root.attrib["schema"])
             self.assertEqual(
-                [("course", "name", "Curso Teste"), ("campus", "name", "Campus Teste")],
-                [(v.attrib["element"], v.attrib["qualifier"], v.text) for v in local],
+                [
+                    ("date", "defense", "2024-05-03"),
+                    ("course", "name", "Curso Teste"),
+                    ("campus", "name", "Campus Teste"),
+                ],
+                local_values,
             )
             self.assertFalse(any(e == "description" and q == "degree" for e,q,_,_ in values))
             self.assertFalse(any(e == "publisher" and q == "department" for e,q,_,_ in values))

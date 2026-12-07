@@ -1,5 +1,6 @@
 {
-  "name": "Polo / Campus",
+  "name": "Unidades Educacionais",
+  "previous_name": "Polo / Campus",
   "type": "community",
   "subcommunities": [
     {
@@ -61,13 +62,21 @@
           "name": "Esp. Gênero e Diversidade na Escola"
         },
         {
-          "name": "Mestrado Ens. e Form. de Prof. (PPGEFOP)"
+          "name": "Mestrado Ens. e Form. de Prof. (PPGEFOP)",
+          "graduate_program": {
+            "name": "Ensino e Formação de Professores",
+            "capes": "26001012174P1"
+          }
         },
         {
           "name": "Esp. Gestão Pública Municipal"
         },
         {
-          "name": "Mestrado Agricultura e Ambiente (PPGAA)"
+          "name": "Mestrado Agricultura e Ambiente (PPGAA)",
+          "graduate_program": {
+            "name": "Agricultura e Ambiente",
+            "capes": "26001012033P9"
+          }
         },
         {
           "name": "Administração Pública (EaD)"
@@ -106,10 +115,18 @@
           "name": "Esp. Educ. Espec. e Incl. Pers.Trans."
         },
         {
-          "name": "Mestrado Prof. Mat. Rede Nac. (PROFMAT)"
+          "name": "Mestrado Prof. Mat. Rede Nac. (PROFMAT)",
+          "graduate_program": {
+            "name": "Matemática em Rede Nacional",
+            "capes": "31075010001P2"
+          }
         },
         {
-          "name": "Mestrado Prof. Adm. Pub. (PROFIAP)"
+          "name": "Mestrado Prof. Adm. Pub. (PROFIAP)",
+          "graduate_program": {
+            "name": "Administração Pública em Rede Nacional",
+            "capes": "53045009001P3"
+          }
         }
       ],
       "subcommunities": [

@@ -6,7 +6,9 @@ from dspace_migration.metadata import process_data
 from dspace_migration.people import apply_people
 from dspace_migration.pdfs import extract_pdfs
 from dspace_migration.embargoes import apply_embargoes
-from dspace_migration.organization import setup_dspace, generate_import_script
+from dspace_migration.legacy_access import sync_legacy_access
+from dspace_migration.administrative_files import apply_administrative_files
+from dspace_migration.organization import apply_graduate_programs, setup_dspace, generate_import_script
 from dspace_migration.statistics import inject_statistics
 
 
@@ -105,7 +107,7 @@ def run_generate_import_script():
 def run_apply_embargoes():
     """CLI command to apply embargo release dates after the SAF import."""
     parser = argparse.ArgumentParser(
-        description="Aplica no DSpace as datas de liberação dos PDFs embargados."
+        description="Aplica no DSpace os embargos e retira o acesso público dos arquivos restritos."
     )
     parser.add_argument(
         "--saf-bundle-dir",
@@ -122,12 +124,67 @@ def run_apply_embargoes():
             dry_run=args.dry_run,
         )
         print(
-            f"✔ {result.items} item(ns) embargado(s), "
-            f"{result.bitstreams} bitstream(s) verificado(s)."
+            f"✔ {result.items} item(ns) protegido(s), "
+            f"{result.bitstreams} bitstream(s) embargado(s) verificado(s), "
+            f"{result.closed} acesso(s) público(s) {'a retirar' if args.dry_run else 'retirado(s)'}."
         )
     except Exception as e:
         print(f"✘ Erro fatal ao aplicar embargos: {e}", file=sys.stderr)
         sys.exit(1)
+
+
+def run_sync_legacy_access():
+    """Atualiza o manifesto de acesso com o que o site legado exibe."""
+    parser = argparse.ArgumentParser(
+        description="Confere no site legado as publicações protegidas; rode antes de extract-pdfs."
+    )
+    parser.add_argument("--saf-bundle-dir", default=None, help="Padrão: SAF_BUNDLE_DIR do .env")
+    parser.add_argument("--legacy-url", default=None, help="Padrão: LEGACY_SITE_URL ou o site da UFAL Arapiraca")
+    parser.add_argument("--dry-run", action="store_true", help="Consulta o site sem alterar o manifesto")
+    args = parser.parse_args()
+    try:
+        result = sync_legacy_access(args.saf_bundle_dir, args.legacy_url, dry_run=args.dry_run)
+    except (OSError, ValueError) as exc:
+        parser.exit(1, f"Falha ao conferir o site legado; manifesto inalterado: {exc}\n")
+    print(f"{result.checked} publicação(ões) conferida(s): "
+          f"{result.released} liberada(s) e {result.closed} restrita(s).")
+
+
+def run_apply_administrative_files():
+    """Envia e confere os documentos administrativos dos itens importados."""
+    parser = argparse.ArgumentParser(
+        description="Completa o bundle administrativo dos itens e confere que só administradores o leem."
+    )
+    parser.add_argument("--saf-bundle-dir", default=None, help="Padrão: SAF_BUNDLE_DIR do .env")
+    parser.add_argument("--api-url", default=None, help="Padrão: DSPACE_API_URL do .env")
+    parser.add_argument("--item", action="append", type=int, default=[], metavar="ID",
+                        help="Processa só esta publicação; pode repetir")
+    parser.add_argument("--dry-run", action="store_true", help="Não altera o DSpace")
+    args = parser.parse_args()
+    try:
+        result = apply_administrative_files(
+            args.saf_bundle_dir, args.api_url, item_ids=args.item, dry_run=args.dry_run
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        parser.exit(1, f"Falha nos documentos administrativos: {exc}\n")
+    action = "a enviar" if args.dry_run else "enviados"
+    print(f"{result.items} item(ns): {result.uploaded} arquivo(s) {action}, "
+          f"{result.unchanged} já presentes, {result.without_handle} item(ns) sem handle.")
+
+
+def run_apply_graduate_programs():
+    """Preenche os programas confirmados nas coleções existentes."""
+    parser = argparse.ArgumentParser(description="Preenche programa de pós-graduação e código CAPES nas coleções.")
+    parser.add_argument("--api-url", help="API do destino (padrão: DSPACE_API_URL)")
+    parser.add_argument("--apply", action="store_true", help="Grava os valores; por padrão só simula")
+    args = parser.parse_args()
+    try:
+        result = apply_graduate_programs(api_url=args.api_url, dry_run=not args.apply)
+    except (RuntimeError, ValueError) as exc:
+        parser.exit(1, f"Falha ao preencher programas: {exc}\n")
+    action = "preenchidas" if args.apply else "a preencher"
+    print(f"{result['filled']} coleção(ões) {action}, {result['unchanged']} já completas, "
+          f"{result['conflicts']} em revisão e {result['skipped']} ausentes.")
 
 
 def run_apply_people():

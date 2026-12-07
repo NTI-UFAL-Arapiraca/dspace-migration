@@ -13,10 +13,10 @@ O projeto irmão `dspace-bca` mantém a implantação e a interface do destino.
 
 
 A base de origem é composta por cerca de 40.000 registros mantidos pela Biblioteca Universitária. A migração foi dividida em etapas automatizadas:
-1. **Higienização de Metadados e Estruturação SAF**: Limpeza de HTML, padronização de datas, triagem de observações vs citações e geração dos arquivos de metadados XML (`dublin_core.xml`).
+1. **Higienização de Metadados e Estruturação SAF**: Limpeza de HTML, padronização de datas, preservação das observações em um campo público e geração dos arquivos de metadados XML (`dublin_core.xml`).
 2. **Extração Otimizada de PDFs Binários**: Busca e gravação física dos arquivos PDFs (armazenados como `bytea` no PostgreSQL) nas respetivas pastas SAF de cada item, com suporte completo a múltiplos anexos.
 3. **Roteamento por Curso/Polo**: Cada publicação é encaminhada automaticamente para a coleção correta no DSpace, com base no seu curso de origem (`map.json`), criando a hierarquia de comunidades/coleções dinamicamente via API REST.
-4. **Controle de acesso**: PDFs embargados ou restritos entram privados; embargos com data futura recebem uma política de liberação automática após a importação.
+4. **Controle de acesso**: PDFs embargados ou restritos entram privados; publicações não autorizadas ficam restritas até a biblioteca liberá-las; embargos de publicações autorizadas recebem uma política de liberação automática após a importação.
 5. **Pessoas e vínculos**: Criação de entidades Person por ID legado e associação de autoria, orientação, coorientação e banca, sem contas de acesso.
 6. **Estatísticas históricas**: As contagens legadas de visualizações podem ser recriadas no core de estatísticas do Solr.
 
@@ -50,7 +50,10 @@ para o servidor e importe-o de lá; o servidor não precisa desse banco. Siga o
 | `uv run extract-pdfs` | Busca os PDFs binários (`bytea`) em lotes no PostgreSQL e salva os arquivos nas pastas correspondentes do SAF (busca recursiva). |
 | `uv run setup-dspace` | Cria a hierarquia de comunidades e coleções no DSpace via API REST (com base em `communities.json`), salvando os UUIDs em `collection_uuids.json`. |
 | `uv run generate-import-script` | Gera o script `import_all.sh` com um comando de importação por coleção, pronto para executar dentro do container Docker. |
-| `uv run apply-embargoes` | Aplica no DSpace as datas de liberação dos PDFs embargados, após a importação SAF. |
+| `uv run sync-legacy-access` | Confere no site legado as publicações protegidas e atualiza o manifesto de acesso, antes de `extract-pdfs`. |
+| `uv run apply-embargoes` | Aplica no DSpace os embargos e retira o acesso público dos arquivos restritos, após a importação SAF. |
+| `uv run apply-administrative-files` | Confere e completa, nos itens importados, os termos, atas e fichas restritos a administradores. |
+| `uv run apply-graduate-programs` | Preenche PPG e código CAPES nas coleções existentes com correspondência confirmada. Simula por padrão. |
 | `uv run apply-people` | Cria/reutiliza Person e vincula os trabalhos; `--dry-run` apenas inspeciona. Também converte curso/campus dos lotes antigos. |
 | `uv run inject-stats` | Injeta no Solr as contagens históricas de visualizações dos itens importados. |
 | `uv run rebuild-oai` | Limpa e reconstrói o índice OAI-PMH a partir dos itens do DSpace. |

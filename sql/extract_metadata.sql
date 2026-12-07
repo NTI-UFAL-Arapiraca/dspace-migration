@@ -11,13 +11,18 @@ SELECT
     p.data_defesa AS "local.date.defense",
     p.numero_paginas AS "dc.format.extent",
 
-    -- Separação estratégica: Observações Gerais vs Citações/Fontes externas
+    -- Observações públicas do legado
     p.observacoes AS "dc.description.note",
-    p.observacoes AS "dc.identifier.citation", -- Vou filtrar e isolar as citações textuais por aqui
 
     -- Controle Crítico de Acesso (Crucial para eu configurar o bloqueio automatizado do PDF)
     p.data_limite_embargo AS "data_limite_embargo",
     p.autorizar_publicacao AS "autorizar_publicacao",
+    -- Há anexos, mas nenhum marcado para exibição no site legado
+    EXISTS (
+        SELECT 1 FROM ud_biblioteca_anexo a WHERE a.publicacao_id = p.id
+    ) AND NOT EXISTS (
+        SELECT 1 FROM ud_biblioteca_anexo a WHERE a.publicacao_id = p.id AND a.exibir_pdf
+    ) AS "somente_anexos_ocultos",
 
     -- Metadados de estrutura acadêmica (1:N)
     t.name AS "dc.type",

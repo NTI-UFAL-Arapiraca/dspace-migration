@@ -9,7 +9,6 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
@@ -17,9 +16,17 @@ from typing import NamedTuple
 import psycopg2
 from dotenv import load_dotenv
 from dspace_migration.access import (
+    AccessPolicy,
+    build_administrative_contents_entry,
     build_contents_entry,
     contents_entry_filename,
     read_access_policies,
+)
+from dspace_migration.attachments import (
+    Attachment,
+    AttachmentSelection,
+    administrative_filename,
+    select_attachments,
 )
 
 # ---------------------------------------------------------------------------
@@ -48,26 +55,18 @@ DB_PASSWORD = os.getenv("DB_PASSWORD", "postgres")
 SAF_BUNDLE_DIR    = Path(os.getenv("SAF_BUNDLE_DIR", "saf_bundle")).expanduser()
 BATCH_SIZE        = int(os.getenv("BATCH_SIZE", "50"))
 GS_TIMEOUT        = int(os.getenv("GS_TIMEOUT", "300"))
-EXIBIR_PDF_FILTER = True
 
 # ---------------------------------------------------------------------------
 # Queries SQL
 # ---------------------------------------------------------------------------
 
-IDS_QUERY = """
-    SELECT DISTINCT publicacao_id
-    FROM ud_biblioteca_anexo
-    WHERE publicacao_id IS NOT NULL
-      AND exibir_pdf = %(exibir_pdf)s
-    ORDER BY publicacao_id;
-"""
-
 BATCH_BINARY_QUERY = """
-    SELECT publicacao_id, id, name, arquivo
-    FROM ud_biblioteca_anexo
-    WHERE publicacao_id = ANY(%(id_list)s)
-      AND exibir_pdf = %(exibir_pdf)s
-    ORDER BY publicacao_id, id;
+    SELECT a.publicacao_id, p.name,
+           a.id, a.name, a.arquivo, a.exibir_pdf
+    FROM ud_biblioteca_anexo a
+    JOIN ud_biblioteca_publicacao p ON p.id = a.publicacao_id
+    WHERE a.publicacao_id = ANY(%(id_list)s)
+    ORDER BY a.publicacao_id, a.id;
 """
 
 # ---------------------------------------------------------------------------
@@ -125,6 +124,9 @@ class ExtractionStats:
     pdfa_failures:         int = 0
     multi_attachment_pubs: int = 0
     processed_total:       int = 0
+    hidden_works:          int = 0
+    hidden_unmatched:      int = 0
+    administrative:        int = 0
 
 # ---------------------------------------------------------------------------
 # Utilitários de arquivo
@@ -174,20 +176,18 @@ def decode_file_bytes(raw_data) -> bytes:
         except Exception:
             pass
 
-    # Base64 genérico
-    try:
-        decoded = base64.b64decode(data)
-        if decoded[:5] == PDF_MAGIC:
-            return decoded
-    except Exception:
-        pass
-
-    # Hex ASCII puro
+    # Hex ASCII puro (antes do base64, cujo alfabeto contém o hexadecimal)
     try:
         decoded = bytes.fromhex(data.decode("ascii"))
         if decoded[:5] == PDF_MAGIC:
             return decoded
     except Exception:
+        pass
+
+    # Base64 genérico: o Odoo grava assim qualquer formato, não só PDF
+    try:
+        return base64.b64decode(b"".join(data.split()), validate=True)
+    except ValueError:
         pass
 
     # Retorna como está — o chamador decide o que fazer
@@ -256,8 +256,12 @@ def process_attachment(
     used_names:    set[str],
     stats:         ExtractionStats,
     issues:        list[Issue],
+    preserve_original: bool = False,
 ) -> str | None:
     """Decodifica, converte (se PDF) e grava um único anexo no diretório SAF.
+
+    ``preserve_original`` grava os bytes da origem, porque a conversão para
+    PDF/A invalida assinaturas digitais.
 
     Returns:
         O nome de arquivo gravado, ou None se o anexo foi ignorado.
@@ -301,6 +305,11 @@ def process_attachment(
                 action_taken="Ignorado",
             ))
             return None
+
+        if preserve_original:
+            (item_dir / safe_name).write_bytes(file_bytes)
+            stats.administrative += 1
+            return safe_name
 
         # --- Decisão: é PDF ou outro formato? ----------------------------- #
         has_pdf_header = file_bytes.startswith(PDF_MAGIC)
@@ -368,6 +377,106 @@ def process_attachment(
 
 
 # ---------------------------------------------------------------------------
+# Anexos por publicação
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class PublicationAttachments:
+    title:       str | None
+    attachments: list[Attachment] = field(default_factory=list)
+
+
+def fetch_attachments(cur, publication_ids: list[int]) -> dict[int, PublicationAttachments]:
+    """Busca todos os anexos do lote, exibíveis ou não, agrupados por publicação."""
+    cur.execute(BATCH_BINARY_QUERY, {"id_list": publication_ids})
+    publications: dict[int, PublicationAttachments] = {}
+    for pub_id, title, *attachment in cur.fetchall():
+        publication = publications.setdefault(pub_id, PublicationAttachments(title))
+        publication.attachments.append(Attachment(*attachment))
+    return publications
+
+
+def write_works(
+    *,
+    publicacao_id: int,
+    selection:     AttachmentSelection,
+    access_policy: AccessPolicy | None,
+    item_dir:      Path,
+    used_names:    set[str],
+    stats:         ExtractionStats,
+    issues:        list[Issue],
+) -> list[str]:
+    """Grava os trabalhos e devolve suas linhas de ``contents``."""
+    lines = []
+    for attachment in selection.works:
+        saved = process_attachment(
+            publicacao_id=publicacao_id,
+            anexo_id=attachment.id,
+            raw_name=attachment.name,
+            arquivo=attachment.arquivo,
+            item_dir=item_dir,
+            used_names=used_names,
+            stats=stats,
+            issues=issues,
+        )
+        if not saved:
+            continue
+        lines.append(build_contents_entry(saved, access_policy))
+        if selection.matched_by_title:
+            issues.append(Issue(
+                publicacao_id=publicacao_id, anexo_id=attachment.id, filename=saved,
+                issue_type="HIDDEN_WORK_MIGRATED",
+                details="Trabalho reconhecido pelo título, sem exibir_pdf=true",
+                action_taken=(
+                    "Migrado com acesso restrito ou embargado"
+                    if access_policy else "Migrado com acesso aberto"
+                ),
+            ))
+    return lines
+
+
+def write_administrative_files(
+    *,
+    publicacao_id: int,
+    selection:     AttachmentSelection,
+    item_dir:      Path,
+    used_names:    set[str],
+    stats:         ExtractionStats,
+    issues:        list[Issue],
+) -> list[str]:
+    """Grava os documentos administrativos originais no bundle restrito."""
+    lines = []
+    for attachment in selection.administrative:
+        saved = process_attachment(
+            publicacao_id=publicacao_id,
+            anexo_id=attachment.id,
+            raw_name=administrative_filename(attachment),
+            arquivo=attachment.arquivo,
+            item_dir=item_dir,
+            used_names=used_names,
+            stats=stats,
+            issues=issues,
+            preserve_original=True,
+        )
+        if saved:
+            lines.append(build_administrative_contents_entry(saved))
+
+    if selection.administrative and not selection.works:
+        stats.hidden_unmatched += 1
+        issues.extend(
+            Issue(
+                publicacao_id=publicacao_id, anexo_id=attachment.id, filename=attachment.name,
+                issue_type="HIDDEN_ATTACHMENT_NOT_MATCHED",
+                details="Publicação sem trabalho: nenhum anexo exibível ou com nome igual ao título",
+                action_taken="Tratado como administrativo; revisar se o trabalho foi anexado na origem",
+            )
+            for attachment in selection.administrative
+        )
+    return lines
+
+
+# ---------------------------------------------------------------------------
 # Limpeza de SAF órfão
 # ---------------------------------------------------------------------------
 
@@ -408,8 +517,8 @@ def cleanup_orphaned_contents(saf_bundle_dir: Path) -> None:
 def clear_managed_contents(item_dir: Path) -> None:
     """Remove o manifesto anterior e somente os arquivos que ele gerenciava.
 
-    Isso torna a reextração fiel ao banco: um anexo removido ou marcado com
-    ``exibir_pdf=false`` não pode sobreviver em um ``contents`` antigo.
+    Isso torna a reextração fiel ao banco: um anexo removido ou que deixou de
+    ser selecionado não pode sobreviver em um ``contents`` antigo.
     """
     contents_file = item_dir / "contents"
     if not contents_file.is_file():
@@ -494,7 +603,7 @@ def extract_pdfs(limit: int | None = None) -> None:
             all_ids = all_ids[:limit]
 
         total = len(all_ids)
-        logger.info("Total de publicações únicas (exibir_pdf=%s): %d", EXIBIR_PDF_FILTER, total)
+        logger.info("Total de publicações no SAF: %d", total)
         logger.info("Tamanho do lote: %d publicações", BATCH_SIZE)
 
         if not all_ids:
@@ -513,14 +622,11 @@ def extract_pdfs(limit: int | None = None) -> None:
                     stats.processed_total, total,
                 )
 
-                cur.execute(BATCH_BINARY_QUERY, {"id_list": chunk, "exibir_pdf": EXIBIR_PDF_FILTER})
-                pub_attachments: dict[int, list] = defaultdict(list)
-                for pub_id, anx_id, name, arquivo in cur.fetchall():
-                    pub_attachments[pub_id].append((anx_id, name, arquivo))
+                publications = fetch_attachments(cur, chunk)
 
                 for publicacao_id in chunk:
                     item_dir    = saf_dirs.get(publicacao_id)
-                    attachments = pub_attachments.get(publicacao_id, [])
+                    publication = publications.get(publicacao_id)
 
                     if item_dir is None:
                         logger.warning("Pasta SAF não encontrada para publicacao_id=%s.", publicacao_id)
@@ -535,7 +641,7 @@ def extract_pdfs(limit: int | None = None) -> None:
 
                     clear_managed_contents(item_dir)
 
-                    if not attachments:
+                    if publication is None:
                         logger.warning("Nenhum anexo para publicacao_id=%s — ignorado.", publicacao_id)
                         stats.skipped_null += 1
                         issues.append(Issue(
@@ -546,28 +652,33 @@ def extract_pdfs(limit: int | None = None) -> None:
                         ))
                         continue
 
-                    if len(attachments) > 1:
+                    selection = select_attachments(
+                        publication.attachments, publication.title
+                    )
+                    if len(selection.works) > 1:
                         stats.multi_attachment_pubs += 1
 
-                    used_names:     set[str]  = set()
-                    contents_lines: list[str] = []
                     access_policy = access_policies.get(publicacao_id)
+                    if selection.matched_by_title:
+                        stats.hidden_works += 1
 
-                    for anexo_id, raw_name, arquivo in attachments:
-                        saved = process_attachment(
-                            publicacao_id=publicacao_id,
-                            anexo_id=anexo_id,
-                            raw_name=raw_name,
-                            arquivo=arquivo,
-                            item_dir=item_dir,
-                            used_names=used_names,
-                            stats=stats,
-                            issues=issues,
-                        )
-                        if saved:
-                            contents_lines.append(
-                                build_contents_entry(saved, access_policy)
-                            )
+                    used_names: set[str] = set()
+                    contents_lines = write_works(
+                        publicacao_id=publicacao_id,
+                        selection=selection,
+                        access_policy=access_policy,
+                        item_dir=item_dir,
+                        used_names=used_names,
+                        stats=stats,
+                        issues=issues,
+                    ) + write_administrative_files(
+                        publicacao_id=publicacao_id,
+                        selection=selection,
+                        item_dir=item_dir,
+                        used_names=used_names,
+                        stats=stats,
+                        issues=issues,
+                    )
 
                     if contents_lines:
                         (item_dir / "contents").write_text(
@@ -587,6 +698,9 @@ def extract_pdfs(limit: int | None = None) -> None:
         logger.info("  ✔ PDFs gravados com sucesso            : %d", stats.written)
         logger.info("  🖼  Outros anexos preservados (não-PDF) : %d", stats.non_pdf)
         logger.info("  📎 Publicações com múltiplos anexos    : %d", stats.multi_attachment_pubs)
+        logger.info("  🔎 Trabalhos migrados sem exibir_pdf   : %d", stats.hidden_works)
+        logger.info("  🔎 Só com anexos administrativos       : %d", stats.hidden_unmatched)
+        logger.info("  🔒 Documentos administrativos          : %d", stats.administrative)
         logger.info("  ⚠  Falhas de conversão PDF/A           : %d", stats.pdfa_failures)
         logger.info("  ✘ Pastas SAF inexistentes              : %d", stats.skipped_nodir)
         logger.info("  ✘ Binários nulos ou corrompidos        : %d", stats.skipped_null)

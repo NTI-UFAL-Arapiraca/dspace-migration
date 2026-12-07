@@ -43,17 +43,17 @@ textos SAF. Após a importação, `apply-people` cria/reutiliza entidades Person
 por identificador de origem e grava seus UUIDs como autoridades nos campos.
 Não cria EPersons. Veja [Pessoas e vínculos](pessoas-e-vinculos.md).
 
-## 3. Observações, Citações e Notas Internas
+## 3. Observações
 
-Todos estes destinos partem de `ud_biblioteca_publicacao.observacoes`. O texto passa por limpeza de HTML e por uma classificação baseada em palavras-chave:
+O conteúdo público de `ud_biblioteca_publicacao.observacoes` vai para
+`dc.description.note`. A conversão para texto conserva o conteúdo, as quebras
+de parágrafo e os endereços de links. Valores vazios depois da conversão são
+omitidos, inclusive quando contêm apenas marcação do editor legado. Cada
+observação é importada como um valor editável pela biblioteca.
 
-| Conteúdo identificado | Destino no DSpace | Exemplos de indicadores |
-| --- | --- | --- |
-| Restrição, embargo ou informação confidencial | `dc.description.provenance` | `restrito`, `embargo`, `sigilo`, `somente admin`, `sem autorização` ou `autorização pendente/negada` |
-| Nota sobre acervo ou exemplar físico | `dc.description.note` | `acervo`, `impresso`, `biblioteca`, `BCA` |
-| Referência bibliográfica ou publicação externa | `dc.identifier.citation` | volume, número, página, ISSN, DOI, URL, revista ou anais |
-
-`dc.description.provenance` é ocultado do público pela configuração do DSpace, pois pode conter informação administrativa. Se uma observação não corresponder a uma restrição nem a uma citação, ela é preservada somente em `dc.description.note`. A classificação da observação como `provenance` não altera as permissões do arquivo.
+As políticas dos arquivos são determinadas pelos campos de acesso da origem
+descritos na seção 6. Notas administrativas do próprio DSpace usam
+`dc.description.provenance`, um campo de acesso administrativo.
 
 ## 4. Identificação e Roteamento do Item
 
@@ -63,6 +63,10 @@ Todos estes destinos partem de `ud_biblioteca_publicacao.observacoes`. O texto p
 | Curso para roteamento | `ud_curso.name` | Consultado em `dspace-organization/map.json` para escolher `saf_bundle/<polo>/<coleção>/item_<id>`. |
 | Curso sem mapeamento | `ud_curso.name` sem correspondência no `map.json` | Item colocado em `saf_bundle/_unmapped/` e registrado em `routing_report.csv`. |
 
+O programa de pós-graduação e o código CAPES são cadastrados nas coleções
+com correspondência confirmada, conforme a configuração em
+`dspace-organization/communities.json`. Esses campos ficam fora do SAF de itens.
+
 A hierarquia de comunidades e coleções é definida em `dspace-organization/communities.json`. Portanto, o nome do curso na origem não é usado diretamente como nome de coleção sem antes passar pelo mapeamento.
 
 ## 5. Arquivos e Bitstreams
@@ -70,12 +74,12 @@ A hierarquia de comunidades e coleções é definida em `dspace-organization/com
 | Dado migrado | Origem | Destino no DSpace | Tratamento aplicado |
 | --- | --- | --- | --- |
 | Vínculo do anexo com o item | `ud_biblioteca_anexo.publicacao_id` | Bitstream do item correspondente no bundle `ORIGINAL` | O ID localiza a pasta `item_<id>` gerada anteriormente. |
-| Nome do arquivo | `ud_biblioteca_anexo.name` | Nome do bitstream e entrada no arquivo SAF `contents` | Caracteres inválidos são substituídos; nomes repetidos recebem o ID do anexo. |
-| Conteúdo binário | `ud_biblioteca_anexo.arquivo` | Arquivo físico/bitstream | Decodifica `bytea`, hexadecimal ou Base64. PDFs são convertidos para PDF/A-2 com Ghostscript; se a conversão falhar, o original é preservado e a falha é registrada. |
-| Indicador de exibição | `ud_biblioteca_anexo.exibir_pdf` | Filtro da extração | Somente anexos com `exibir_pdf = true` são migrados. |
+| Nome do arquivo | `ud_biblioteca_anexo.name` | Nome do bitstream e entrada no arquivo SAF `contents` | Caracteres inválidos são substituídos; nomes repetidos recebem o ID do anexo. Documentos administrativos recebem nome neutro. |
+| Conteúdo binário | `ud_biblioteca_anexo.arquivo` | Arquivo físico/bitstream | Decodifica `bytea`, hexadecimal ou Base64. PDFs de trabalhos são convertidos para PDF/A-2 com Ghostscript; se a conversão falhar, o original é preservado e a falha é registrada. Documentos administrativos não são convertidos. |
+| Indicador de exibição | `ud_biblioteca_anexo.exibir_pdf` | Seleção do anexo | Separa trabalhos (bundle `ORIGINAL`) de documentos administrativos (bundle restrito `ADMINISTRATIVE`). Veja [Arquivos e acesso](extracao-saf.md#arquivos-e-acesso). |
 | ID do anexo | `ud_biblioteca_anexo.id` | Controle interno da migração | Usado para diferenciar nomes e registrar ocorrências em `pdf_extraction_issues.csv`; não vira metadado. |
 
-Arquivos não PDF também são preservados quando o registro selecionado por `exibir_pdf` os contém. Publicações com mais de um anexo geram várias linhas em `contents`.
+Arquivos não PDF também são preservados quando são selecionados para a migração. Publicações com mais de um anexo geram várias linhas em `contents`.
 
 ## 6. Embargos e Restrições de Acesso
 
@@ -83,12 +87,15 @@ O item e seus metadados continuam no DSpace; a restrição é aplicada aos bitst
 
 | Controle na origem | Interpretação | Destino/efeito no DSpace |
 | --- | --- | --- |
-| `ud_biblioteca_publicacao.data_limite_embargo` com data futura | Embargo ativo até a data informada | O `contents` do SAF restringe inicialmente o arquivo ao grupo `Administrator`. Após a importação, é criada uma Resource Policy `READ` para `Anonymous`, com `startDate` igual à data de liberação. |
-| `data_limite_embargo` igual ou anterior à data da extração | Embargo encerrado | O bitstream é importado com o acesso normal da coleção. |
+| Publicação autorizada, com `data_limite_embargo` futura | Embargo ativo até a data informada | O `contents` do SAF restringe inicialmente o arquivo ao grupo `Administrator`. Após a importação, é criada uma Resource Policy `READ` para `Anonymous`, com `startDate` igual à data de liberação. |
+| Publicação autorizada, com `data_limite_embargo` igual ou anterior à data da extração | Embargo encerrado | O bitstream é importado com o acesso normal da coleção. |
 | `data_limite_embargo` preenchida, mas inválida | Erro de dado que não pode liberar o arquivo com segurança | O bitstream permanece restrito, sem liberação automática. |
-| `autorizar_publicacao = false`, sem data de embargo | Restrição sem prazo | O bitstream fica acessível apenas para administradores. |
+| `autorizar_publicacao = false`, com qualquer data ou sem data | Restrição até a biblioteca liberar; a data é só a previsão registrada no legado | O bitstream fica acessível apenas para administradores, sem liberação automática. |
+| Há anexos, mas nenhum com `exibir_pdf = true` | O site legado não exibe o trabalho | O bitstream fica acessível apenas para administradores, até a biblioteca revisar. |
 
-As decisões de acesso dependem exclusivamente de `data_limite_embargo` e `autorizar_publicacao` e são registradas no manifesto técnico `saf_bundle/access_policies.json`. O comando `apply-embargoes` usa esse manifesto e os `mapfile.txt` para configurar as datas diretamente no DSpace. Não é gerado um CSV separado de itens embargados. Se essa etapa falhar, o arquivo permanece privado.
+O site legado é a referência do que o público pode abrir. `sync-legacy-access` confere nele as publicações protegidas e libera no manifesto as que já exibem o arquivo.
+
+As decisões de acesso dependem exclusivamente dessas colunas e da conferência no site, e são registradas no manifesto técnico `saf_bundle/access_policies.json`. O comando `apply-embargoes` usa esse manifesto e os `mapfile.txt` para configurar as datas diretamente no DSpace e retirar o acesso público de itens restritos importados antes. Não é gerado um CSV separado de itens embargados. Se essa etapa falhar, o arquivo permanece privado.
 
 ## 7. Estatísticas de Visualização
 
@@ -110,7 +117,7 @@ Os campos abaixo apareciam em versões anteriores deste documento como desejáve
 - nome do periódico (`dc.relation.ispartof`);
 - URL estruturada da publicação original (`dc.identifier.uri`).
 
-Uma observação livre pode conter DOI, URL ou dados de periódico e ser classificada como `dc.identifier.citation`, mas isso não equivale a preencher os campos estruturados acima.
+DOIs, URLs e nomes de periódicos presentes nas observações permanecem no texto de `dc.description.note`.
 
 ## 9. Arquivos de Saída e Auditoria
 
@@ -120,7 +127,7 @@ Uma observação livre pode conter DOI, URL ou dados de periódico e ser classif
 | `saf_bundle/**/item_<id>/contents` | Lista dos bitstreams e, quando necessário, sua restrição inicial. |
 | `saf_bundle/access_policies.json` | Manifesto de embargos e restrições por ID de origem. |
 | `routing_report.csv` | Curso, coleção de destino e itens sem mapeamento. |
-| `pdf_extraction_issues.csv` | Anomalias de binário, nome, gravação ou conversão PDF/A. |
+| `pdf_extraction_issues.csv` | Anomalias de binário, nome, gravação ou conversão PDF/A, e anexos sem `exibir_pdf=true` migrados ou a revisar. |
 | `saf_bundle/people.json` | Pessoas e participações por ID de origem e papel. |
 | `saf_bundle/people-map.json` | UUIDs de pessoas e destino da aplicação. |
 | `saf_bundle/**/metadata_local.xml` | Curso e campus no esquema local. |

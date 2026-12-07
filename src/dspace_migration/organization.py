@@ -2,10 +2,15 @@ import json
 import logging
 import os
 import shlex
+from collections import Counter
+from functools import lru_cache
 from pathlib import Path
 
 from dotenv import load_dotenv
 from dspace_rest_client.client import DSpaceClient
+from dspace_rest_client.models import Collection, Community
+
+from dspace_migration.graduate_programs import fill_collection_program, program_metadata
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +78,7 @@ def resolve_collection_for_curso(
 def get_saf_subpath(path_str: str) -> Path:
     """
     Converte uma string de caminho para um caminho relativo amigável ao sistema
-    de arquivos. Pula a comunidade raiz (por exemplo, "Polo / Campus") e
+    de arquivos. Pula a comunidade raiz (por exemplo, "Unidades Educacionais") e
     codifica separadores que façam parte do nome de uma coleção.
     """
     parts = parse_path(path_str)
@@ -117,21 +122,40 @@ def ensure_hierarchy(api_url, user, password, community_tree) -> dict[str, str]:
 
     collection_uuids = {}
 
-    def get_or_create_community(name: str, parent_uuid: str = None) -> str:
+    def get_or_create_community(
+        name: str, parent_uuid: str | None, previous_name: str | None
+    ) -> str:
         if parent_uuid is None:
             existing = list(client.get_communities_iter(top=True))
         else:
-            from dspace_rest_client.models import Community
-
             url = f"{api_url}/core/communities/{parent_uuid}/subcommunities"
             existing = _fetch_paginated_models(
                 client, url, "subcommunities", Community
             )
 
-        for comm in existing:
-            if comm.name == name:
-                logger.info(f"Comunidade '{name}' já existe ({comm.uuid}).")
+        current = next((comm for comm in existing if comm.name == name), None)
+        if previous_name:
+            previous = [comm for comm in existing if comm.name == previous_name]
+            if len(previous) > 1 or (previous and current is not None):
+                raise RuntimeError(
+                    f"Comunidades conflitantes para a renomeação de '{previous_name}' para '{name}'"
+                )
+            if previous:
+                comm = previous[0]
+                response = client.api_patch(
+                    url=f"{api_url}/core/communities/{comm.uuid}",
+                    operation="replace",
+                    path="/metadata/dc.title/0",
+                    value={"value": name},
+                )
+                if response is None or response.status_code != 200 or response.json().get("name") != name:
+                    raise RuntimeError(f"A API não confirmou a renomeação de '{previous_name}' para '{name}'")
+                logger.info("Comunidade '%s' renomeada para '%s' (%s).", previous_name, name, comm.uuid)
                 return comm.uuid
+
+        if current is not None:
+            logger.info("Comunidade '%s' já existe (%s).", name, current.uuid)
+            return current.uuid
 
         logger.info(f"Criando comunidade '{name}'...")
         data = {"name": name, "metadata": {"dc.title": [{"value": name}]}}
@@ -140,8 +164,9 @@ def ensure_hierarchy(api_url, user, password, community_tree) -> dict[str, str]:
             raise RuntimeError(f"A API não criou a comunidade: {name}")
         return new_comm.uuid
 
-    def get_or_create_collection(name: str, community_uuid: str) -> str:
-        from dspace_rest_client.models import Collection
+    def get_or_create_collection(config: dict, community_uuid: str) -> str:
+        name = config["name"]
+        program = program_metadata(config)
 
         url = f"{api_url}/core/communities/{community_uuid}/collections"
         existing = _fetch_paginated_models(client, url, "collections", Collection)
@@ -149,10 +174,13 @@ def ensure_hierarchy(api_url, user, password, community_tree) -> dict[str, str]:
         for coll in existing:
             if coll.name == name:
                 logger.info(f"Coleção '{name}' já existe ({coll.uuid}).")
+                if program:
+                    fill_collection_program(client, api_url, coll, program, dry_run=False)
                 return coll.uuid
 
         logger.info(f"Criando coleção '{name}'...")
         data = {"name": name, "metadata": {"dc.title": [{"value": name}]}}
+        data["metadata"].update(program)
         new_coll = client.create_collection(community_uuid, data)
         if new_coll is None or not new_coll.uuid:
             raise RuntimeError(f"A API não criou a coleção: {name}")
@@ -162,7 +190,7 @@ def ensure_hierarchy(api_url, user, password, community_tree) -> dict[str, str]:
         name = node["name"]
         node_path = current_path + [name]
         if node.get("type") == "community":
-            comm_uuid = get_or_create_community(name, parent_uuid)
+            comm_uuid = get_or_create_community(name, parent_uuid, node.get("previous_name"))
 
             # Processar subcomunidades
             for sub in node.get("subcommunities", []):
@@ -174,12 +202,77 @@ def ensure_hierarchy(api_url, user, password, community_tree) -> dict[str, str]:
                 coll_path = node_path + [coll_name]
                 coll_path_str = " > ".join(coll_path)
 
-                coll_uuid = get_or_create_collection(coll_name, comm_uuid)
+                coll_uuid = get_or_create_collection(coll, comm_uuid)
                 collection_uuids[coll_path_str] = coll_uuid
 
     # Iniciar navegação recursiva
     walk(community_tree, None, [])
     return collection_uuids
+
+
+def _configured_programs(node: dict, parent: tuple[str, ...] = ()):
+    path = (*parent, node["name"])
+    for collection in node.get("collections", []):
+        program = program_metadata(collection)
+        if program:
+            yield path, collection["name"], program
+    for child in node.get("subcommunities", []):
+        yield from _configured_programs(child, path)
+
+
+def apply_graduate_programs(*, api_url: str | None = None, dry_run: bool = True) -> Counter:
+    """Preenche dados de programas nas coleções existentes, sem criar a hierarquia."""
+    load_dotenv()
+    endpoint = (api_url or os.getenv("DSPACE_API_URL", "http://localhost:8080/server/api")).rstrip("/")
+    client = DSpaceClient(
+        api_endpoint=endpoint,
+        username=os.getenv("DSPACE_API_USER"),
+        password=os.getenv("DSPACE_API_PASSWORD"),
+    )
+    programs = list(_configured_programs(load_community_structure(COMMUNITIES_FILE)))
+    if not client.authenticate():
+        raise RuntimeError("Falha na autenticação com a API REST do DSpace")
+
+    def find_unique(objects, name):
+        matches = [obj for obj in objects if obj.name == name]
+        if len(matches) > 1:
+            raise RuntimeError(f"Mais de um resultado para '{name}' na mesma comunidade")
+        return next(iter(matches), None)
+
+    @lru_cache(maxsize=None)
+    def find_community(path):
+        if len(path) == 1:
+            communities = client.get_communities_iter(top=True)
+        else:
+            parent = find_community(path[:-1])
+            if parent is None:
+                return None
+            communities = _fetch_paginated_models(
+                client, f"{endpoint}/core/communities/{parent.uuid}/subcommunities",
+                "subcommunities", Community,
+            )
+        return find_unique(communities, path[-1])
+
+    @lru_cache(maxsize=None)
+    def collections_in(path):
+        community = find_community(path)
+        if community is None:
+            return []
+        return _fetch_paginated_models(
+            client, f"{endpoint}/core/communities/{community.uuid}/collections",
+            "collections", Collection,
+        )
+
+    result = Counter()
+    for path, name, program in programs:
+        collection = find_unique(collections_in(path), name)
+        if collection is None:
+            print(f"Coleção ausente: {' > '.join((*path, name))}.")
+            result["skipped"] += 1
+            continue
+        status = fill_collection_program(client, endpoint, collection, program, dry_run=dry_run)
+        result[status] += 1
+    return result
 
 
 def setup_dspace() -> dict[str, str]:

@@ -158,6 +158,54 @@ class EmbargoResourcePolicyTests(unittest.TestCase):
             self.assertEqual("bitstream-uuid", created[0][1])
             self.assertEqual("anonymous-uuid", created[0][2])
 
+    def _apply_restriction(self, *, dry_run=False, status=204):
+        """Aplica uma restrição a um item com leitura de Anonymous e Administrator."""
+        def policy(group):
+            return SimpleNamespace(
+                embedded={"group": {"name": group}},
+                links={"self": {"href": f"http://policy/{group}"}},
+            )
+
+        deleted = []
+        client = SimpleNamespace(
+            authenticate=lambda: True,
+            search_groups_by_metadata_iter=lambda _: iter([
+                SimpleNamespace(name="Anonymous", uuid="anonymous-uuid")
+            ]),
+            resolve_identifier_to_dso=lambda _: SimpleNamespace(uuid="item", links={}),
+            get_bundles_iter=lambda parent: iter([SimpleNamespace(name="ORIGINAL")]),
+            get_bitstreams_iter=lambda bundle: iter([SimpleNamespace(uuid="bitstream")]),
+            get_resource_policies_iter=lambda parent, action, embeds: iter([
+                policy("Anonymous"), policy("Administrator")
+            ]),
+            api_delete=lambda url, params: deleted.append(url)
+            or SimpleNamespace(status_code=status),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "access_policies.json").write_text(
+                json.dumps({"7": {"type": "restricted"}}), encoding="utf-8"
+            )
+            (root / "mapfile.txt").write_text("item_7 1/7\n", encoding="utf-8")
+            with patch("dspace_migration.embargoes.DSpaceClient", return_value=client):
+                return apply_embargoes(saf_bundle_dir=root, dry_run=dry_run), deleted
+
+    def test_restricted_item_loses_only_public_access(self):
+        result, deleted = self._apply_restriction()
+
+        self.assertEqual(1, result.closed)
+        self.assertEqual(["http://policy/Anonymous"], deleted)
+
+    def test_restriction_dry_run_does_not_delete(self):
+        result, deleted = self._apply_restriction(dry_run=True)
+
+        self.assertEqual(1, result.closed)
+        self.assertEqual([], deleted)
+
+    def test_failure_to_close_is_reported(self):
+        with self.assertRaisesRegex(RuntimeError, "CONTINUA PÚBLICO"):
+            self._apply_restriction(status=500)
+
     def test_metadata_only_embargo_does_not_fail(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -12,6 +12,8 @@ import pandas as pd
 
 ACCESS_POLICIES_FILENAME = "access_policies.json"
 SAF_RESTRICTED_GROUP = "Administrator"
+# Precisa constar em core.authorization.restricted-bundle no DSpace.
+ADMINISTRATIVE_BUNDLE = "ADMINISTRATIVE"
 
 _FALSE_VALUES = {"0", "false", "f", "n", "no", "não", "nao"}
 
@@ -80,18 +82,27 @@ def determine_access_policy(
     provenance: Any = None,
     note: Any = None,
     *,
+    only_hidden_attachments: bool = False,
     today: date | None = None,
 ) -> AccessPolicy | None:
     """Determina se os anexos devem ficar embargados ou restritos.
 
-    A política depende exclusivamente de ``data_limite_embargo`` e
-    ``autorizar_publicacao``. Uma data válida é soberana: se ainda não chegou,
-    o acesso anônimo começa nela; se já chegou, o embargo terminou. Valores de
-    data inválidos são tratados de forma segura como restrição sem liberação
-    automática. ``provenance`` e ``note`` são aceitos apenas por
-    retrocompatibilidade e não participam da decisão.
+    A política depende exclusivamente de ``data_limite_embargo``,
+    ``autorizar_publicacao`` e de haver anexo com ``exibir_pdf``. Como no legado, ``autorizar_publicacao=false``
+    mantém o arquivo fechado até a biblioteca liberá-lo: a data é só uma
+    previsão e não abre o acesso. Nos demais casos, uma data futura é um embargo
+    e uma data vencida não restringe. Valores de data inválidos são tratados de
+    forma segura como restrição sem liberação automática. ``provenance`` e
+    ``note`` são aceitos apenas por retrocompatibilidade e não participam da
+    decisão.
     """
     today = today or date.today()
+
+    if _is_explicit_false(authorize_value):
+        return AccessPolicy("restricted", reason="Publicação não autorizada")
+
+    if only_hidden_attachments:
+        return AccessPolicy("restricted", reason="Arquivo não exibido no site legado")
 
     if _has_value(embargo_value):
         embargo_date = parse_embargo_date(embargo_value)
@@ -107,10 +118,6 @@ def determine_access_policy(
                 reason=f"Embargo até {embargo_date.isoformat()}",
             )
         # A data é o primeiro dia em que Anonymous pode ler o bitstream.
-        return None
-
-    if _is_explicit_false(authorize_value):
-        return AccessPolicy("restricted", reason="Publicação não autorizada")
 
     return None
 
@@ -152,6 +159,18 @@ def build_contents_entry(filename: str, policy: AccessPolicy | None) -> str:
     if policy is None:
         return filename
     return f"{filename}\tpermissions:-r '{SAF_RESTRICTED_GROUP}'"
+
+
+def build_administrative_contents_entry(filename: str) -> str:
+    """Monta a linha SAF de um documento que só administradores podem ler."""
+    return (
+        f"{filename}\tbundle:{ADMINISTRATIVE_BUNDLE}"
+        f"\tpermissions:-r '{SAF_RESTRICTED_GROUP}'"
+    )
+
+
+def is_administrative_contents_entry(line: str) -> bool:
+    return f"bundle:{ADMINISTRATIVE_BUNDLE}" in line.split("\t")[1:]
 
 
 def contents_entry_filename(line: str) -> str:

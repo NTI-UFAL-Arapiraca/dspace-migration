@@ -75,21 +75,16 @@ class BackendConfigurationTests(unittest.TestCase):
             compose,
         )
 
-    def test_public_repository_name_is_institutional_and_configurable(self):
+    def test_public_repository_name_is_digital_and_configurable(self):
         compose = (DOCKER_ROOT / "docker-compose-rest.yml").read_text(
             encoding="utf-8"
         )
-        env_example = (PROJECT_ROOT / ".env.example").read_text(encoding="utf-8")
-
-        self.assertIn(
-            "dspace__P__name: "
-            "${DSPACE_NAME:-Repositório Institucional da UFAL}",
-            compose,
-        )
-        self.assertIn(
-            "DSPACE_NAME=Repositório Institucional da UFAL",
-            env_example,
-        )
+        name = "Repositório Digital da UFAL — Campus Arapiraca"
+        self.assertIn(f"dspace__P__name: ${{DSPACE_NAME:-{name}}}", compose)
+        for example in (".env.development.example", ".env.production.example"):
+            with self.subTest(example=example):
+                env_example = (DOCKER_ROOT / example).read_text(encoding="utf-8")
+                self.assertIn(f'DSPACE_NAME="{name}"', env_example)
         self.assertNotIn("DSpace Started with Docker Compose", compose)
 
     def test_oai_endpoint_is_enabled_and_uses_public_backend_configuration(self):

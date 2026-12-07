@@ -43,6 +43,24 @@ class AccessPolicyTests(unittest.TestCase):
 
         self.assertEqual("restricted", policy.access_type)
 
+    def test_not_authorized_stays_restricted_whatever_the_date(self):
+        for embargo_date in ("2025-01-01", "2027-03-15", "sem data"):
+            with self.subTest(embargo_date=embargo_date):
+                policy = determine_access_policy(embargo_date, False, today=self.TODAY)
+
+                self.assertEqual("restricted", policy.access_type)
+                self.assertIsNone(policy.start_date)
+
+    def test_work_hidden_in_the_legacy_site_is_restricted(self):
+        policy = determine_access_policy(
+            None, True, only_hidden_attachments=True, today=self.TODAY
+        )
+
+        self.assertEqual("restricted", policy.access_type)
+
+    def test_authorized_with_expired_date_is_open(self):
+        self.assertIsNone(determine_access_policy("2025-01-01", True, today=self.TODAY))
+
     def test_restriction_observation_does_not_change_access_policy(self):
         policy = determine_access_policy(
             None,

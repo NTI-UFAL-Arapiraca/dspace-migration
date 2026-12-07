@@ -97,8 +97,14 @@ Com `DB_*` e um `SAF_BUNDLE_DIR` exclusivo do lote:
 
 ```bash
 uv run extract-metadata
+uv run sync-legacy-access
 uv run extract-pdfs
 ```
+
+`sync-legacy-access` confere no site legado as publicações protegidas no
+dump e atualiza `access_policies.json`: libera as que o site já exibe e mantém
+as demais restritas. Cada consulta soma uma visualização no legado. Sem esse
+passo, trabalhos liberados depois do dump entram restritos.
 
 Sem `--limit` no lote definitivo (num teste, use o mesmo `--limit` nos dois).
 **Não** use `uv run migrate` aqui: ele tenta preparar o destino e importar.
@@ -143,6 +149,11 @@ docker cp import_all.sh dspace:/dspace/import_all.sh
 docker exec dspace bash /dspace/import_all.sh
 ```
 
+A etapa `setup-dspace` cria a comunidade raiz **Unidades Educacionais** ou
+renomeia a raiz existente **Polo / Campus** no próprio DSpace, preservando
+seu UUID, handle e hierarquia. Se os dois nomes já existirem no mesmo
+nível, resolva o conflito antes de prosseguir.
+
 Confira que cada coleção ganhou `mapfile.txt` e guarde uma cópia do SAF com
 eles.
 
@@ -154,12 +165,19 @@ uv run apply-people --dry-run   # revise; sem divergências:
 uv run apply-people
 ```
 
+`apply-embargoes` também retira o acesso público de itens restritos no manifesto
+que foram importados por um lote anterior. Use `--dry-run` para ver quantos são.
+Para liberar um trabalho depois, dê leitura ao grupo `Anonymous` nas permissões
+do arquivo, em Editar.
+
 As permissões em `contents` mantêm os PDFs protegidos até os embargos serem
 aplicados. Se quiser miniaturas e texto extraído, rode depois dos embargos:
 
 ```bash
 docker exec dspace /dspace/bin/dspace filter-media
 ```
+
+Confira também os [documentos administrativos](#documentos-administrativos).
 
 ### 6. Índices
 
@@ -189,6 +207,53 @@ Arquive SAF, mapfiles e relatórios junto ao registro do lote.
       na ordem certa; perfis listam os trabalhos corretos.
 - [ ] Resumos (pt/en), PDFs e embargos corretos.
 - [ ] `routing_report.csv` e `pdf_extraction_issues.csv` revisados.
+
+## Documentos administrativos
+
+Termos de autorização, atas e fichas entram no bundle `ADMINISTRATIVE` pela
+importação SAF. Antes de importar, o backend precisa restringir esse bundle,
+conforme a [RFC 0033](../../../dspace-bca/rfc/0033-documentos-administrativos-restritos.md).
+
+Depois da importação, rode o comando abaixo. Ele confere que só administradores
+leem os arquivos e envia os que faltam, inclusive em itens importados antes
+desse recurso. Para esses, gere antes um SAF com `extract-metadata` e
+`extract-pdfs` e copie os `mapfile.txt` da importação original para ele.
+
+```bash
+uv run apply-administrative-files --dry-run
+uv run apply-administrative-files --item 6374   # um item de teste
+uv run apply-administrative-files
+```
+
+O comando pode ser repetido sem duplicar arquivos. Ele não envia trabalhos do
+bundle `ORIGINAL` e para na primeira exposição encontrada.
+
+## Programas de pós-graduação e Sucupira
+
+A etapa `setup-dspace` cadastra o nome e o código CAPES diretamente nas
+coleções com correspondência confirmada. Os dados ficam na configuração
+[`communities.json`](../../dspace-organization/communities.json).
+Confira os registros de [Agricultura e Ambiente (PPGAA)](https://sucupira-legado.capes.gov.br/sucupira/public/consultas/coleta/programa/viewPrograma.jsf?cd_programa=26001012033P9&popup=true),
+[Ensino e Formação de Professores (PPGEFOP)](https://sucupira-legado.capes.gov.br/sucupira/public/consultas/coleta/programa/viewPrograma.jsf?cd_programa=26001012174P1&popup=true),
+[PROFMAT](https://sucupira-legado.capes.gov.br/sucupira/public/consultas/coleta/programa/viewPrograma.jsf?cd_programa=31075010001P2&popup=true)
+e [PROFIAP](https://sucupira-legado.capes.gov.br/sucupira/public/consultas/coleta/programa/viewPrograma.jsf?cd_programa=53045009001P3&popup=true).
+A Biblioteca pode editar os campos no formulário da coleção. Os trabalhos
+exibem os dados da coleção proprietária.
+Se o lote SAF ainda aguarda importação e foi gerado com os campos de programa
+nos itens, rode a extração novamente antes de importar.
+
+Para preencher coleções já existentes em separado, registre os campos no
+DSpace e use as credenciais do destino no `.env`. O comando localiza cada
+coleção pelo caminho na hierarquia de comunidades.
+
+```bash
+uv run apply-graduate-programs          # simula e relata
+uv run apply-graduate-programs --apply # completa campos vazios
+```
+
+As coleções com dados divergentes são listadas para revisão. O comando preserva os
+valores existentes e pode ser repetido. Para verificar outro destino, passe
+`--api-url` com a URL REST correspondente.
 
 ## Estatísticas históricas
 
