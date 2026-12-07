@@ -98,7 +98,7 @@ saf_bundle/
         └── ...
 ```
 
-Os comandos estão na [migração em produção](../guias/migracao.md#produção).
+Os comandos estão na [geração do SAF](../guias/migracao.md#1-gerar-o-saf).
 
 ## Processamento de mídia no destino
 

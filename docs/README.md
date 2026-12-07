@@ -4,7 +4,7 @@
 
 | Tarefa | Guia |
 | --- | --- |
-| Preparar, testar o piloto, migrar em produção, estatísticas e retomada | [Migração](guias/migracao.md) |
+| Gerar o SAF, importar e revisar em local ou produção, incluindo piloto e retomada | [Roteiro da migração](guias/migracao.md) |
 | Reindexar, verificar, fazer backup e rodar testes | [Operação](guias/operacao.md) |
 | Iniciar ou atualizar o DSpace | [Guias do servidor](../../dspace-bca/docs/README.md) |
 

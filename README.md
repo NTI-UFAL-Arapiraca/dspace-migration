@@ -6,7 +6,7 @@ O projeto irmão `dspace-bca` mantém a implantação e a interface do destino.
 
 ## Guias de execução
 
-- [Migração](docs/guias/migracao.md): preparação, piloto local, produção, estatísticas e retomada.
+- [Roteiro da migração](docs/guias/migracao.md) da geração do SAF à revisão do lote, com variantes local e de produção.
 - [Operação](docs/guias/operacao.md): reindexar, verificar, backup e testes.
 
 ## Funcionamento do pipeline
@@ -41,8 +41,9 @@ Os cadastros Person não criam contas EPerson.
 
 O projeto é empacotado via **`uv`** com código estruturado em `src/dspace_migration/`.
 Em produção, gere o SAF na máquina com acesso ao banco `biblioteca`, transfira-o
-para o servidor e importe-o de lá; o servidor não precisa desse banco. Siga o
-[roteiro de produção](docs/guias/migracao.md#produção).
+para o servidor e importe-o de lá. Em local, a extração e a importação
+compartilham a pasta do lote. Siga o
+[roteiro da migração](docs/guias/migracao.md).
 
 | Comando | Descrição |
 | --- | --- |
