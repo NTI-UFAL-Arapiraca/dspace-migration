@@ -134,9 +134,9 @@ def run_apply_embargoes():
 
 
 def run_sync_legacy_access():
-    """Atualiza o manifesto de acesso com o que o site legado exibe."""
+    """Sincroniza as restrições sem data com o site legado."""
     parser = argparse.ArgumentParser(
-        description="Confere no site legado as publicações protegidas; rode antes de extract-pdfs."
+        description="Confere as restrições sem data antes de extract-pdfs e preserva os embargos."
     )
     parser.add_argument("--saf-bundle-dir", default=None, help="Padrão: SAF_BUNDLE_DIR do .env")
     parser.add_argument("--legacy-url", default=None, help="Padrão: LEGACY_SITE_URL ou o site da UFAL Arapiraca")
@@ -148,6 +148,7 @@ def run_sync_legacy_access():
         parser.exit(1, f"Falha ao conferir o site legado; manifesto inalterado: {exc}\n")
     print(f"{result.checked} publicação(ões) conferida(s): "
           f"{result.released} liberada(s) e {result.closed} restrita(s).")
+    print(f"{result.embargoes_preserved} embargo(s) com data preservada.")
 
 
 def run_apply_administrative_files():

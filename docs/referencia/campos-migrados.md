@@ -93,7 +93,10 @@ O item e seus metadados continuam no DSpace; a restrição é aplicada aos bitst
 | `autorizar_publicacao = false`, com qualquer data ou sem data | Restrição até a biblioteca liberar; a data é só a previsão registrada no legado | O bitstream fica acessível apenas para administradores, sem liberação automática. |
 | Há anexos, mas nenhum com `exibir_pdf = true` | O site legado não exibe o trabalho | O bitstream fica acessível apenas para administradores, até a biblioteca revisar. |
 
-O site legado é a referência do que o público pode abrir. `sync-legacy-access` confere nele as publicações protegidas e libera no manifesto as que já exibem o arquivo.
+A data de liberação vem da coluna `ud_biblioteca_publicacao.data_limite_embargo`.
+As observações são tratadas como metadados. `sync-legacy-access` consulta o
+site para atualizar as restrições sem data e conserva os embargos com data
+agendada no manifesto.
 
 As decisões de acesso dependem exclusivamente dessas colunas e da conferência no site, e são registradas no manifesto técnico `saf_bundle/access_policies.json`. O comando `apply-embargoes` usa esse manifesto e os `mapfile.txt` para configurar as datas diretamente no DSpace e retirar o acesso público de itens restritos importados antes. Não é gerado um CSV separado de itens embargados. Se essa etapa falhar, o arquivo permanece privado.
 

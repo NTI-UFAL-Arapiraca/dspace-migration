@@ -29,6 +29,7 @@ class SyncLegacyAccessTests(unittest.TestCase):
         write_access_policies(self.saf, {
             1: AccessPolicy("restricted", reason="Publicação não autorizada"),
             2: AccessPolicy("embargo", date(2099, 1, 1)),
+            3: AccessPolicy("restricted", reason="Arquivo não exibido no site legado"),
         })
 
     def sync(self, pages, **kwargs):
@@ -38,25 +39,29 @@ class SyncLegacyAccessTests(unittest.TestCase):
         ):
             return sync_legacy_access(self.saf, "http://legado.test", **kwargs)
 
-    def test_releases_shown_files_and_restricts_the_others(self):
+    def test_syncs_undated_restrictions_and_preserves_dated_embargo(self):
         result = self.sync([OPEN_PAGE, CLOSED_PAGE])
 
-        self.assertEqual((2, 1, 1), (result.checked, result.released, result.closed))
+        self.assertEqual(
+            (2, 1, 1, 1),
+            (result.checked, result.released, result.closed, result.embargoes_preserved),
+        )
         policies = read_access_policies(self.saf)
-        self.assertEqual({2}, set(policies))
-        self.assertEqual("restricted", policies[2].access_type)
-        self.assertIsNone(policies[2].start_date)
+        self.assertEqual({
+            2: AccessPolicy("embargo", date(2099, 1, 1)),
+            3: AccessPolicy("restricted", reason="Arquivo não exibido no site legado"),
+        }, policies)
 
     def test_network_failure_keeps_the_manifest(self):
         with self.assertRaises(requests.ConnectionError):
             self.sync([OPEN_PAGE, requests.ConnectionError()])
 
-        self.assertEqual({1, 2}, set(read_access_policies(self.saf)))
+        self.assertEqual({1, 2, 3}, set(read_access_policies(self.saf)))
 
     def test_dry_run_keeps_the_manifest(self):
         self.sync([OPEN_PAGE, OPEN_PAGE], dry_run=True)
 
-        self.assertEqual({1, 2}, set(read_access_policies(self.saf)))
+        self.assertEqual({1, 2, 3}, set(read_access_policies(self.saf)))
 
 
 if __name__ == "__main__":

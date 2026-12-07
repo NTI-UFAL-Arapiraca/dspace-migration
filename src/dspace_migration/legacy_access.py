@@ -1,8 +1,7 @@
-"""Confere no site legado quais publicações protegidas já estão liberadas.
+"""Confere no site legado quais restrições sem data já foram liberadas.
 
-O dump envelhece: a biblioteca libera trabalhos depois dele. O site é a
-referência do que o público pode abrir, então este passo atualiza o manifesto
-de acesso antes da extração dos arquivos.
+A biblioteca pode liberar trabalhos depois do dump. O manifesto mantém
+os embargos com data definida na origem.
 """
 from __future__ import annotations
 
@@ -17,11 +16,7 @@ from pathlib import Path
 import requests
 from dotenv import load_dotenv
 
-from dspace_migration.access import (
-    AccessPolicy,
-    read_access_policies,
-    write_access_policies,
-)
+from dspace_migration.access import read_access_policies, write_access_policies
 
 
 logger = logging.getLogger(__name__)
@@ -35,6 +30,7 @@ class LegacyAccessResult:
     checked: int = 0
     released: int = 0
     closed: int = 0
+    embargoes_preserved: int = 0
 
 
 def page_shows_file(page: str) -> bool:
@@ -57,28 +53,36 @@ def sync_legacy_access(
     *,
     dry_run: bool = False,
 ) -> LegacyAccessResult:
-    """Libera no manifesto o que o site exibe e restringe o que ele oculta.
+    """Atualiza as restrições sem data e preserva os embargos agendados.
 
-    Consulta só as publicações protegidas no manifesto, pois cada consulta soma
+    Consulta só as publicações com restrição sem data, pois cada consulta soma
     uma visualização no legado. Uma falha de rede interrompe a execução sem
     alterar o manifesto.
     """
     load_dotenv()
     saf_dir = Path(saf_bundle_dir or os.getenv("SAF_BUNDLE_DIR", "saf_bundle")).expanduser()
     base_url = (legacy_url or os.getenv("LEGACY_SITE_URL") or DEFAULT_LEGACY_URL).rstrip("/")
-    policies: dict[int, AccessPolicy | None] = dict(read_access_policies(saf_dir))
-    result = LegacyAccessResult(checked=len(policies))
+    policies = read_access_policies(saf_dir)
+    result = LegacyAccessResult()
+    released_ids: set[int] = set()
 
     for source_id, policy in policies.items():
+        if policy.access_type == "embargo":
+            result.embargoes_preserved += 1
+            continue
+
+        result.checked += 1
         if page_shows_file(_fetch(f"{base_url}/{source_id}")):
-            policies[source_id] = None
-            result.released += 1
+            released_ids.add(source_id)
             logger.info("item_%s: liberado no site legado.", source_id)
         else:
-            policies[source_id] = AccessPolicy("restricted", reason=policy.reason)
             result.closed += 1
         time.sleep(REQUEST_INTERVAL_SECONDS)
 
-    if policies and not dry_run:
-        write_access_policies(saf_dir, policies)
+    result.released = len(released_ids)
+    if released_ids and not dry_run:
+        write_access_policies(saf_dir, {
+            source_id: policy for source_id, policy in policies.items()
+            if source_id not in released_ids
+        })
     return result

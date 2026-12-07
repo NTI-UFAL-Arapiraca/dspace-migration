@@ -27,14 +27,17 @@ manifesto `people.json` conserva identidades e papéis.
 
 ## Arquivos e acesso
 
-`extract-pdfs` busca anexos `bytea` em lotes definidos por `BATCH_SIZE`,
-converte PDFs com Ghostscript e atualiza o arquivo `contents`. Múltiplos
-anexos são preservados. Falhas ficam em `pdf_extraction_issues.csv`.
+`extract-pdfs` busca os anexos vinculados às publicações do SAF por
+`ud_biblioteca_anexo.publicacao_id`, em lotes definidos por `BATCH_SIZE`.
+O comando converte PDFs com Ghostscript e atualiza o arquivo `contents`.
+Anexos sem vínculo exigem revisão na origem para identificar o item de
+destino. Anexos vinculados com binário nulo ou vazio aparecem como
+`NULL_BINARY` em `pdf_extraction_issues.csv`.
 
 No legado, um anexo só aparece quando `autorizar_publicacao` e `exibir_pdf`
 são verdadeiros. `exibir_pdf=false` marca principalmente documentos
 administrativos (termo de autorização, ata, ficha de avaliação), com dados
-pessoais e assinaturas. Todos os anexos são migrados, mas o destino muda:
+pessoais e assinaturas. A extração classifica cada anexo vinculado ao SAF.
 
 1. havendo anexos com `exibir_pdf=true`, eles são os trabalhos;
 2. sem nenhum, são trabalhos os arquivos cujo nome corresponde ao título

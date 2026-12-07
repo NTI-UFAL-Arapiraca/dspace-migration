@@ -50,7 +50,7 @@ para o servidor e importe-o de lá; o servidor não precisa desse banco. Siga o
 | `uv run extract-pdfs` | Busca os PDFs binários (`bytea`) em lotes no PostgreSQL e salva os arquivos nas pastas correspondentes do SAF (busca recursiva). |
 | `uv run setup-dspace` | Cria a hierarquia de comunidades e coleções no DSpace via API REST (com base em `communities.json`), salvando os UUIDs em `collection_uuids.json`. |
 | `uv run generate-import-script` | Gera o script `import_all.sh` com um comando de importação por coleção, pronto para executar dentro do container Docker. |
-| `uv run sync-legacy-access` | Confere no site legado as publicações protegidas e atualiza o manifesto de acesso, antes de `extract-pdfs`. |
+| `uv run sync-legacy-access` | Confere as restrições sem data no site legado e preserva os embargos com data, antes de `extract-pdfs`. |
 | `uv run apply-embargoes` | Aplica no DSpace os embargos e retira o acesso público dos arquivos restritos, após a importação SAF. |
 | `uv run apply-administrative-files` | Confere e completa, nos itens importados, os termos, atas e fichas restritos a administradores. |
 | `uv run apply-graduate-programs` | Preenche PPG e código CAPES nas coleções existentes com correspondência confirmada. Simula por padrão. |
